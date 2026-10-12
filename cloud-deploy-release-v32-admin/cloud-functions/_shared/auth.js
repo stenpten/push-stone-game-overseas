@@ -1,0 +1,97 @@
+import { createHash, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
+
+export const SESSION_COOKIE = 'push_stone_session';
+export const SESSION_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
+const usernamePattern = /^[\p{Script=Han}A-Za-z0-9_-]+$/u;
+
+export function validateUsername(rawName) {
+  if (typeof rawName !== 'string') throw new HttpError(400, '请输入账号名称');
+  const username = rawName.trim();
+  if (username.length < 2) throw new HttpError(400, '账号名称至少 2 个字符');
+  if (username.length > 20) throw new HttpError(400, '账号名称最多 20 个字符');
+  if (!usernamePattern.test(username)) throw new HttpError(400, '账号名称只能包含中文、字母、数字、下划线或短横线');
+  return username;
+}
+
+export function validateCredentials(body, requireInvite = false) {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) throw new HttpError(400, '参数错误');
+  const username = validateUsername(body.name ?? body.username);
+  if (typeof body.password !== 'string' || body.password.length < 8) throw new HttpError(400, '密码至少 8 个字符');
+  if (body.password.length > 128) throw new HttpError(400, '密码最长 128 个字符');
+  if (requireInvite && (typeof body.inviteCode !== 'string' || !body.inviteCode.trim())) throw new HttpError(400, '请输入初始码');
+  return { username, password: body.password, inviteCode: requireInvite ? body.inviteCode.trim() : undefined };
+}
+
+export function hashPassword(password) {
+  const salt = randomBytes(16);
+  const derived = scryptSync(password, salt, 64, { N: 16384, r: 8, p: 1, maxmem: 64 * 1024 * 1024 });
+  return `scrypt:16384:8:1:${salt.toString('hex')}:${derived.toString('hex')}`;
+}
+
+export function verifyPassword(password, stored) {
+  try {
+    const [algorithm, nText, rText, pText, saltHex, hashHex] = stored.split(':');
+    if (algorithm !== 'scrypt' || !nText || !rText || !pText || !saltHex || !hashHex) return false;
+    const expected = Buffer.from(hashHex, 'hex');
+    const actual = scryptSync(password, Buffer.from(saltHex, 'hex'), expected.length, {
+      N: Number(nText), r: Number(rText), p: Number(pText), maxmem: 64 * 1024 * 1024,
+    });
+    return expected.length === actual.length && timingSafeEqual(expected, actual);
+  } catch {
+    return false;
+  }
+}
+
+export function tokenHash(token) {
+  return createHash('sha256').update(token).digest('hex');
+}
+
+export function createToken() {
+  return randomBytes(32).toString('base64url');
+}
+
+export function requestToken(request) {
+  const authorization = request.headers.get('authorization');
+  if (authorization?.startsWith('Bearer ')) return authorization.slice(7).trim() || undefined;
+  const cookies = parseCookies(request.headers.get('cookie'));
+  return cookies[SESSION_COOKIE];
+}
+
+export function sessionCookie(token) {
+  return `${SESSION_COOKIE}=${encodeURIComponent(token)}; Max-Age=${Math.floor(SESSION_MAX_AGE_MS / 1000)}; Path=/; HttpOnly; Secure; SameSite=Lax`;
+}
+
+export function clearSessionCookie() {
+  return `${SESSION_COOKIE}=; Max-Age=0; Path=/; HttpOnly; Secure; SameSite=Lax`;
+}
+
+export function publicUser(user) {
+  return { id: String(user.id), name: user.username, beans: user.balance };
+}
+
+export function safeEqualText(left, right) {
+  const leftBuffer = Buffer.from(left);
+  const rightBuffer = Buffer.from(right);
+  return leftBuffer.length === rightBuffer.length && timingSafeEqual(leftBuffer, rightBuffer);
+}
+
+export class HttpError extends Error {
+  constructor(status, message) {
+    super(message);
+    this.status = status;
+  }
+}
+
+function parseCookies(header) {
+  const result = {};
+  if (!header) return result;
+  for (const part of header.split(';')) {
+    const separator = part.indexOf('=');
+    if (separator < 0) continue;
+    const key = part.slice(0, separator).trim();
+    if (!key) continue;
+    const value = part.slice(separator + 1).trim();
+    try { result[key] = decodeURIComponent(value); } catch { result[key] = value; }
+  }
+  return result;
+}

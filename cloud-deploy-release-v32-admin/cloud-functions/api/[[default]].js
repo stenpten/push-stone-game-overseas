@@ -1,0 +1,334 @@
+import {
+  clearSessionCookie, createToken, hashPassword, HttpError, publicUser, requestToken, safeEqualText,
+  SESSION_MAX_AGE_MS, sessionCookie, tokenHash, validateCredentials, validateUsername, verifyPassword,
+} from '../_shared/auth.js';
+import {
+  ADMIN_LOGIN_BODY_LIMIT_BYTES, ADMIN_SESSION_MAX_AGE_MS, adminTokenHash, createAdminToken,
+  publicAdminUsers, requestAdminToken, validateAdminCredentials,
+} from '../_shared/admin.js';
+import { publicAdminRoomDetail, publicAdminRooms } from '../_shared/adminRooms.js';
+import { applyActionOnce, createRoom, ensureRooms, joinGame, listRooms, refreshPresence, runDueTimeouts, toClientState } from '../_shared/engine.js';
+import {
+  createAdminSession, createSession, dataStore, deleteAdminLoginAttempt, deleteAdminSession, deleteSession, mutateState,
+  NO_COMMIT, readAdminLoginAttempt, readAdminSession, readLatestState, readSession, writeAdminAuditLog, writeAdminLoginAttempt,
+} from '../_shared/storage.js';
+
+const MAX_USERS = 20;
+const INITIAL_BALANCE = 1000;
+const ADMIN_LOGIN_MAX_FAILURES = 5;
+const ADMIN_LOGIN_WINDOW_MS = 15 * 60 * 1000;
+
+export async function onRequest({ request }) {
+  if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: allowHeaders() });
+  const path = normalizePath(new URL(request.url).pathname);
+  try {
+    if (request.method === 'GET' && path === '/health') return json({ ok: true, storage: 'edgeone-blob' });
+    if (request.method === 'POST' && path === '/admin/login') return await adminLogin(request);
+    if (request.method === 'GET' && path === '/admin/users') return await adminUsers(request);
+    if (request.method === 'GET' && path === '/admin/rooms') return await adminRooms(request);
+    if (request.method === 'GET' && path.startsWith('/admin/rooms/')) return await adminRoomDetail(request, path);
+    if (request.method === 'POST' && path === '/admin/logout') return await adminLogout(request);
+    if (request.method === 'POST' && path === '/auth/login') return await login(request);
+    if (request.method === 'POST' && path === '/auth/register') return await register(request);
+    if (request.method === 'GET' && path === '/auth/me') return await me(request);
+    if (request.method === 'PATCH' && path === '/auth/profile') return await updateProfile(request);
+    if (request.method === 'POST' && path === '/auth/logout') return await logout(request);
+    if (request.method === 'GET' && path === '/rooms') return await roomList(request);
+    if (request.method === 'POST' && path === '/rooms') return await roomCreate(request);
+    if (request.method === 'GET' && path === '/game/state') return await gameState(request);
+    if (request.method === 'POST' && path === '/game/join') return await gameJoin(request);
+    if (request.method === 'POST' && path === '/game/action') return await gameAction(request);
+    return json({ error: '接口不存在' }, 404);
+  } catch (error) {
+    const status = Number.isInteger(error?.status) ? error.status : 500;
+    const message = status >= 500 ? '云端服务暂时不可用' : (error?.message || '请求失败');
+    if (status >= 500) console.error(error);
+    return json({ error: message }, status);
+  }
+}
+
+async function adminLogin(request) {
+  const input = await bodyJSON(request, ADMIN_LOGIN_BODY_LIMIT_BYTES);
+  const store = dataStore();
+  const now = Date.now();
+  const identifierHash = adminLoginIdentifierHash(request);
+  const previous = await readAdminLoginAttempt(store, identifierHash);
+  const inWindow = previous && Number.isSafeInteger(previous.windowStartedAt) && now - previous.windowStartedAt < ADMIN_LOGIN_WINDOW_MS;
+  const failures = inWindow && Number.isSafeInteger(previous.failures) ? previous.failures : 0;
+  if (failures >= ADMIN_LOGIN_MAX_FAILURES) throw new HttpError(429, '尝试次数过多，请稍后再试');
+  if (!validateAdminCredentials(input)) {
+    await writeAdminLoginAttempt(store, identifierHash, {
+      failures: failures + 1,
+      windowStartedAt: inWindow ? previous.windowStartedAt : now,
+      updatedAt: now,
+    });
+    throw new HttpError(401, '管理员认证失败');
+  }
+  if (previous) await deleteAdminLoginAttempt(store, identifierHash);
+  const token = createAdminToken();
+  const expiresAt = now + ADMIN_SESSION_MAX_AGE_MS;
+  await createAdminSession(store, adminTokenHash(token), expiresAt);
+  return json({ token, expiresAt });
+}
+
+async function adminUsers(request) {
+  const { store } = await authenticateAdmin(request);
+  const { state } = await readLatestState(store);
+  const users = publicAdminUsers(state.users);
+  return json({ users, total: users.length });
+}
+
+async function adminRooms(request) {
+  const { store } = await authenticateAdmin(request);
+  const { state, version } = await readLatestState(store);
+  const rooms = publicAdminRooms(state);
+  await writeAdminAuditLog(store, {
+    action: 'rooms_list_viewed',
+    createdAt: Date.now(),
+    metadata: { roomCount: rooms.length, stateVersion: version },
+  });
+  return json({ rooms, total: rooms.length, stateVersion: version, syncedAt: Date.now() });
+}
+
+async function adminRoomDetail(request, path) {
+  const { store } = await authenticateAdmin(request);
+  const roomId = adminRoomIdFromPath(path);
+  const { state, version } = await readLatestState(store);
+  const room = publicAdminRoomDetail(state, roomId);
+  if (!room) throw new HttpError(404, '房间不存在');
+  const viewedAt = Date.now();
+  if (new URL(request.url).searchParams.get('audit') !== '0') {
+    await writeAdminAuditLog(store, {
+      action: 'room_debug_viewed',
+      roomId,
+      createdAt: viewedAt,
+      metadata: { round: room.round, phase: room.phase, stateVersion: version },
+    });
+  }
+  return json({ room, stateVersion: version, syncedAt: viewedAt });
+}
+
+async function adminLogout(request) {
+  const token = requestAdminToken(request);
+  if (token) await deleteAdminSession(dataStore(), adminTokenHash(token));
+  return json({ ok: true });
+}
+
+function adminLoginIdentifierHash(request) {
+  const forwardedFor = request.headers.get('x-forwarded-for')?.split(',')[0]?.trim();
+  const address = forwardedFor || request.headers.get('cf-connecting-ip') || request.headers.get('x-real-ip') || 'unknown';
+  return adminTokenHash(`login:${address}`);
+}
+
+async function authenticateAdmin(request) {
+  const token = requestAdminToken(request);
+  if (!token) throw new HttpError(401, '管理员会话无效');
+  const store = dataStore();
+  const hash = adminTokenHash(token);
+  const session = await readAdminSession(store, hash);
+  if (session?.role !== 'admin' || !Number.isSafeInteger(session.expiresAt) || session.expiresAt <= Date.now()) {
+    if (session) await deleteAdminSession(store, hash);
+    throw new HttpError(401, '管理员会话无效');
+  }
+  return { store, token, session };
+}
+
+async function login(request) {
+  const credentials = validateCredentials(await bodyJSON(request));
+  const store = dataStore();
+  const { state } = await readLatestState(store);
+  const user = state.users.find((candidate) => candidate.username.toLocaleLowerCase() === credentials.username.toLocaleLowerCase());
+  if (!user || !verifyPassword(credentials.password, user.password_hash)) throw new HttpError(401, '账号名称或密码错误');
+  const token = createToken();
+  await createSession(store, tokenHash(token), user.id, Date.now() + SESSION_MAX_AGE_MS);
+  return json({ token, user: publicUser(user) }, 200, { 'Set-Cookie': sessionCookie(token) });
+}
+
+async function register(request) {
+  const credentials = validateCredentials(await bodyJSON(request), true);
+  const store = dataStore();
+  const { result: user } = await mutateState((state) => {
+    if (!safeEqualText(credentials.inviteCode, state.inviteCode)) throw new HttpError(403, '初始码无效');
+    if (state.users.length >= MAX_USERS) throw new HttpError(400, `账号人数已达上限（${MAX_USERS} 人）`);
+    if (state.users.some((candidate) => candidate.username.toLocaleLowerCase() === credentials.username.toLocaleLowerCase())) {
+      throw new HttpError(409, '账号名称已存在');
+    }
+    const created = {
+      id: state.nextUserId,
+      username: credentials.username,
+      password_hash: hashPassword(credentials.password),
+      balance: INITIAL_BALANCE,
+      created_at: new Date().toISOString(),
+    };
+    state.nextUserId += 1;
+    state.users.push(created);
+    return created;
+  }, store);
+  const token = createToken();
+  await createSession(store, tokenHash(token), user.id, Date.now() + SESSION_MAX_AGE_MS);
+  return json({ token, user: publicUser(user) }, 201, { 'Set-Cookie': sessionCookie(token) });
+}
+
+async function me(request) {
+  const { user } = await authenticate(request);
+  return json({ user: publicUser(user) });
+}
+
+async function updateProfile(request) {
+  const input = await bodyJSON(request);
+  const username = validateUsername(input?.name ?? input?.username);
+  const { store, user, current } = await authenticate(request);
+  const { result: updated } = await mutateState((state) => {
+    if (state.users.some((candidate) => candidate.id !== user.id && candidate.username.toLocaleLowerCase() === username.toLocaleLowerCase())) {
+      throw new HttpError(409, '账号名称已存在');
+    }
+    const current = requiredUser(state, user.id);
+    current.username = username;
+    for (const room of Object.values(state.rooms ?? {})) {
+      if (room.players?.[user.id]) room.players[user.id].username = username;
+      for (const bet of room.bets ?? []) if (bet.userId === user.id) bet.username = username;
+    }
+    return current;
+  }, store, current);
+  return json({ user: publicUser(updated) });
+}
+
+async function logout(request) {
+  const token = requestToken(request);
+  if (token) await deleteSession(dataStore(), tokenHash(token));
+  return json({ ok: true }, 200, { 'Set-Cookie': clearSessionCookie() });
+}
+
+async function roomList(request) {
+  const { store, user, current } = await authenticate(request);
+  const { state } = await mutateState((next) => {
+    const prior = next.schemaVersion;
+    const historyPruned = ensureRooms(next);
+    return prior === next.schemaVersion && !historyPruned ? NO_COMMIT : undefined;
+  }, store, current);
+  return json({ rooms: listRooms(state, user.id) });
+}
+
+async function roomCreate(request) {
+  const input = await bodyJSON(request);
+  const { store, user, current } = await authenticate(request);
+  const now = Date.now();
+  const { state, result: room } = await mutateState((next) => createRoom(next, requiredUser(next, user.id), input?.name, now), store, current);
+  return json({ room: listRooms(state, user.id).find((candidate) => candidate.id === room.roomId), state: toClientState(state, user.id, now, room.roomId) }, 201);
+}
+
+async function gameState(request) {
+  const { store, user, current } = await authenticate(request);
+  const now = Date.now();
+  const roomId = requestRoomId(request);
+  const { state } = await mutateState((next) => runDueTimeouts(next, now, roomId) ? undefined : NO_COMMIT, store, current);
+  return json({ state: toClientState(state, user.id, now, roomId) });
+}
+
+async function gameJoin(request) {
+  const input = await bodyJSON(request);
+  const { store, user, current } = await authenticate(request);
+  const now = Date.now();
+  const roomId = validRoomId(input?.roomId ?? requestRoomId(request));
+  const { state } = await mutateState((next) => {
+    runDueTimeouts(next, now, roomId);
+    const currentUser = requiredUser(next, user.id);
+    joinGame(next, currentUser, now, roomId, input?.role);
+  }, store, current);
+  return json({ state: toClientState(state, user.id, now, roomId) });
+}
+
+async function gameAction(request) {
+  const action = await bodyJSON(request);
+  const { store, user, current } = await authenticate(request);
+  const now = Date.now();
+  const roomId = validRoomId(action.roomId ?? requestRoomId(request));
+  const { state } = await mutateState((next) => {
+    runDueTimeouts(next, now, roomId);
+    refreshPresence(next, user.id, now, roomId);
+    const currentUser = requiredUser(next, user.id);
+    applyActionOnce(next, currentUser, action, now, roomId);
+  }, store, current);
+  return json({ ok: true, state: toClientState(state, user.id, now, roomId) });
+}
+
+async function authenticate(request) {
+  const token = requestToken(request);
+  if (!token) throw new HttpError(401, '请先登录');
+  const store = dataStore();
+  const session = await readSession(store, tokenHash(token));
+  if (!session || !Number.isInteger(session.userId) || session.expiresAt <= Date.now()) {
+    if (session) await deleteSession(store, tokenHash(token));
+    throw new HttpError(401, '登录已失效，请重新登录');
+  }
+  const current = await readLatestState(store);
+  const user = current.state.users.find((candidate) => candidate.id === session.userId);
+  if (!user) throw new HttpError(401, '登录已失效，请重新登录');
+  return { store, token, session, state: current.state, current, user };
+}
+
+function requiredUser(state, userId) {
+  const user = state.users.find((candidate) => candidate.id === userId);
+  if (!user) throw new HttpError(401, '用户不存在');
+  return user;
+}
+
+async function bodyJSON(request, limitBytes = 64 * 1024) {
+  const contentLengthHeader = request.headers.get('content-length');
+  const contentLength = contentLengthHeader === null ? 0 : Number(contentLengthHeader);
+  if (!Number.isFinite(contentLength) || contentLength < 0 || contentLength > limitBytes) throw new HttpError(413, '请求体过大');
+  let text;
+  try {
+    text = await request.text();
+  } catch {
+    throw new HttpError(400, '请求体必须是 JSON');
+  }
+  if (Buffer.byteLength(text, 'utf8') > limitBytes) throw new HttpError(413, '请求体过大');
+  try {
+    return JSON.parse(text);
+  } catch {
+    throw new HttpError(400, '请求体必须是 JSON');
+  }
+}
+
+function requestRoomId(request) {
+  return validRoomId(new URL(request.url).searchParams.get('roomId') || 'friends-table');
+}
+
+function adminRoomIdFromPath(path) {
+  const prefix = '/admin/rooms/';
+  const encoded = path.slice(prefix.length);
+  if (!encoded || encoded.includes('/')) throw new HttpError(400, '房间 ID 无效');
+  let roomId;
+  try {
+    roomId = decodeURIComponent(encoded);
+  } catch {
+    throw new HttpError(400, '房间 ID 无效');
+  }
+  return validRoomId(roomId);
+}
+
+function validRoomId(value) {
+  if (typeof value !== 'string' || !/^[a-z0-9-]{1,64}$/i.test(value)) throw new HttpError(400, '房间 ID 无效');
+  return value;
+}
+
+function normalizePath(pathname) {
+  const stripped = pathname === '/api' ? '/' : pathname.startsWith('/api/') ? pathname.slice(4) : pathname;
+  const normalized = stripped || '/';
+  return normalized.length > 1 && normalized.endsWith('/') ? normalized.slice(0, -1) : normalized;
+}
+
+function allowHeaders() {
+  return {
+    'Access-Control-Allow-Headers': 'Authorization, Content-Type',
+    'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+  };
+}
+
+function json(value, status = 200, extraHeaders = {}) {
+  return new Response(JSON.stringify(value), {
+    status,
+    headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', ...allowHeaders(), ...extraHeaders },
+  });
+}
