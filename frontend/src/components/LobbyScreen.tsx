@@ -19,7 +19,8 @@ const statusLabels: Record<RoomListItem['status'], string> = { open: '开放入�
 
 export function LobbyScreen({ user, onEnter, onRename, onLogout, toast, theme, onToggleTheme }: Props) {
   const [rooms, setRooms] = useState<RoomListItem[]>([])
-  const [renameOpen, setRenameOpen] = useState(false)
+  const [accountOpen, setAccountOpen] = useState(false)
+  const [renaming, setRenaming] = useState(false)
   const [newName, setNewName] = useState(user.name)
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
@@ -108,6 +109,11 @@ export function LobbyScreen({ user, onEnter, onRename, onLogout, toast, theme, o
     }
   }
 
+  function closeAccount() {
+    setAccountOpen(false)
+    setRenaming(false)
+  }
+
   async function renameAccount(event: FormEvent) {
     event.preventDefault()
     const name = newName.trim()
@@ -116,7 +122,7 @@ export function LobbyScreen({ user, onEnter, onRename, onLogout, toast, theme, o
     try {
       await onRename(name)
       if (!mountedRef.current) return
-      setRenameOpen(false)
+      closeAccount()
       setRoomName(current => (current === `${user.name}的牌桌` ? `${name}的牌桌` : current))
     } catch (reason) {
       if (mountedRef.current) toast(reason instanceof Error ? reason.message : '修改名称失败')
@@ -146,12 +152,13 @@ export function LobbyScreen({ user, onEnter, onRename, onLogout, toast, theme, o
         </div>
         <div className="top-actions">
           <span className="beans-pill">{user.beans.toLocaleString()} 豆</span>
+          <MusicToggle />
           <ThemeToggle theme={theme} onToggle={onToggleTheme} />
           <button
             type="button"
             className="glass-circle"
             aria-label="账号"
-            onClick={() => { setNewName(user.name); setRenameOpen(true) }}
+            onClick={() => { setNewName(user.name); setAccountOpen(true) }}
           >
             <UserRound />
           </button>
@@ -263,36 +270,48 @@ export function LobbyScreen({ user, onEnter, onRename, onLogout, toast, theme, o
         </div>
       )}
 
-      {renameOpen && (
-        <div className="sheet-scrim" role="presentation" onClick={() => setRenameOpen(false)}>
-          <form className="bottom-sheet" onSubmit={renameAccount} onClick={event => event.stopPropagation()}>
-            <div className="sheet-grabber" />
-            <header className="sheet-head">
-              <h2>账号</h2>
-              <button type="button" className="glass-circle" aria-label="关闭" onClick={() => setRenameOpen(false)}><X /></button>
-            </header>
-            <div className="account-row">
-              <span>背景音乐</span>
-              <MusicToggle />
-            </div>
-            <label className="field">
-              <span>账号名称</span>
-              <input
-                autoFocus
-                value={newName}
-                onChange={event => setNewName(event.target.value)}
-                minLength={2}
-                maxLength={20}
-                pattern="[\u3400-\u9FFFA-Za-z0-9_-]{2,20}"
-                title="请输入 2–20 位中文、字母、数字、下划线或短横线"
-                required
-              />
-            </label>
-            <button type="submit" className="primary-capsule" disabled={busy === 'rename'}>
-              {busy === 'rename' ? '正在保存…' : '保存新名称'}
-            </button>
-            <button type="button" className="secondary-capsule" onClick={onLogout}>退出登录</button>
-          </form>
+      {accountOpen && (
+        <div className="sheet-scrim" role="presentation" onClick={closeAccount}>
+          {renaming ? (
+            <form className="bottom-sheet" onSubmit={renameAccount} onClick={event => event.stopPropagation()}>
+              <div className="sheet-grabber" />
+              <header className="sheet-head">
+                <h2>修改名字</h2>
+                <button type="button" className="glass-circle" aria-label="关闭" onClick={closeAccount}><X /></button>
+              </header>
+              <label className="field">
+                <span>账号名称</span>
+                <input
+                  autoFocus
+                  value={newName}
+                  onChange={event => setNewName(event.target.value)}
+                  minLength={2}
+                  maxLength={20}
+                  pattern="[\u3400-\u9FFFA-Za-z0-9_-]{2,20}"
+                  title="请输入 2–20 位中文、字母、数字、下划线或短横线"
+                  required
+                />
+              </label>
+              <button type="submit" className="primary-capsule" disabled={busy === 'rename'}>
+                {busy === 'rename' ? '正在保存…' : '保存新名称'}
+              </button>
+              <button type="button" className="secondary-capsule" onClick={() => setRenaming(false)}>返回</button>
+            </form>
+          ) : (
+            <section className="bottom-sheet account-sheet" role="dialog" aria-modal="true" aria-labelledby="account-title" onClick={event => event.stopPropagation()}>
+              <div className="sheet-grabber" />
+              <header className="sheet-head">
+                <h2 id="account-title">账号</h2>
+                <button type="button" className="glass-circle" aria-label="关闭" onClick={closeAccount}><X /></button>
+              </header>
+              <div className="account-identity">
+                <span className="account-avatar"><UserRound /></span>
+                <b>{user.name}</b>
+              </div>
+              <button type="button" className="primary-capsule" onClick={() => { setNewName(user.name); setRenaming(true) }}>修改名字</button>
+              <button type="button" className="danger-capsule" onClick={onLogout}>退出登录</button>
+            </section>
+          )}
         </div>
       )}
     </main>

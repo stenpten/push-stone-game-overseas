@@ -23,7 +23,15 @@ describe('管理员只读认证辅助函数', () => {
   });
 
   it('管理员用户投影只返回白名单字段', () => {
-    const users = publicAdminUsers([{ id: 1, username: 'a', created_at: '2025-01-01', password_hash: 'secret', inviteCode: 'nope', balance: 100 }]);
-    assert.deepEqual(users, [{ id: 1, username: 'a', createdAt: '2025-01-01' }]);
+    const users = publicAdminUsers([{ id: 1, username: 'a', created_at: '2025-01-01', password_hash: 'secret', password_plain: 'hunter2', inviteCode: 'nope', balance: 100 }]);
+    assert.deepEqual(users, [{ id: '1', username: 'a', password: 'hunter2', createdAt: '2025-01-01' }]);
+  });
+
+  it('管理员用户投影在缺少明文密码时返回 null 且不泄漏哈希', () => {
+    const [user] = publicAdminUsers([{ id: 2, username: 'b', created_at: '2025-02-02', password_hash: 'secret' }]);
+    assert.equal(user.password, null);
+    assert.equal(user.id, '2');
+    assert.equal('password_hash' in user, false);
+    assert.deepEqual(Object.keys(user).sort(), ['createdAt', 'id', 'password', 'username']);
   });
 });

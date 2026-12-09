@@ -61,5 +61,10 @@ export const adminApi = {
   },
   rooms: () => adminRequest<AdminRoomsResponse>('/admin/rooms', {}, readAdminToken()),
   room: (roomId: string, audit = false) => adminRequest<AdminRoomDetailResponse>(`/admin/rooms/${encodeURIComponent(roomId)}${audit ? '' : '?audit=0'}`, {}, readAdminToken()),
+  resetUserPassword: (userId: string, password: string) => adminRequest<void>(
+    `/admin/users/${encodeURIComponent(userId)}/password`,
+    { method: 'POST', body: JSON.stringify({ password }) },
+    readAdminToken(),
+  ),
   logout: () => adminRequest<void>('/admin/logout', { method: 'POST' }, readAdminToken()),
 }

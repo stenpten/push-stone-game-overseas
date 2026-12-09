@@ -92,6 +92,7 @@ export interface AdminUser {
   id: string
   username: string
   createdAt: string
+  password?: string | null
 }
 
 export interface AdminUsersResponse {

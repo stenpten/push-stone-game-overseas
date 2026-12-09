@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
-import { ArrowLeft, DoorOpen, LogOut, RefreshCw, ShieldCheck, UserRound } from 'lucide-react'
+import { ArrowLeft, KeyRound, LogOut, RefreshCw, UserRound, X } from 'lucide-react'
 import { AdminRequestError, adminApi } from '../services/adminApi'
 import type { AdminUser } from '../types'
 import { AdminRoomsPanel } from './AdminRoomsPanel'
+import { ThemeToggle, type Theme } from './ThemeToggle'
 
 function formatCreatedAt(value: string) {
   const date = new Date(value)
@@ -17,7 +18,12 @@ function formatCreatedAt(value: string) {
   }).format(date)
 }
 
-export function AdminScreen() {
+interface Props {
+  theme: Theme
+  onToggleTheme: () => void
+}
+
+export function AdminScreen({ theme, onToggleTheme }: Props) {
   const [authenticated, setAuthenticated] = useState(adminApi.hasToken())
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
@@ -26,7 +32,17 @@ export function AdminScreen() {
   const [busy, setBusy] = useState(false)
   const [refreshing, setRefreshing] = useState(false)
   const [error, setError] = useState('')
+  const [message, setMessage] = useState('')
   const [section, setSection] = useState<'users' | 'rooms'>('rooms')
+  const [resetTarget, setResetTarget] = useState<AdminUser | null>(null)
+  const [resetPassword, setResetPassword] = useState('')
+  const [resetBusy, setResetBusy] = useState(false)
+  const [resetError, setResetError] = useState('')
+
+  const showToast = useCallback((text: string) => {
+    setMessage(text)
+    window.setTimeout(() => setMessage(current => (current === text ? '' : current)), 3200)
+  }, [])
 
   const loadUsers = useCallback(async (quiet = false) => {
     if (!quiet) setRefreshing(true)
@@ -36,8 +52,8 @@ export function AdminScreen() {
       setUsers(result.users)
       setCount(result.count)
     } catch (reason) {
-      const message = reason instanceof Error ? reason.message : '用户列表加载失败'
-      setError(message)
+      const text = reason instanceof Error ? reason.message : '用户列表加载失败'
+      setError(text)
       if (reason instanceof AdminRequestError && reason.status === 401) {
         adminApi.clearToken()
         setAuthenticated(false)
@@ -94,28 +110,77 @@ export function AdminScreen() {
     }
   }
 
+  function openReset(user: AdminUser) {
+    setResetTarget(user)
+    setResetPassword('')
+    setResetError('')
+  }
+
+  async function submitReset(event: FormEvent) {
+    event.preventDefault()
+    if (!resetTarget || resetBusy) return
+    setResetBusy(true)
+    setResetError('')
+    try {
+      await adminApi.resetUserPassword(resetTarget.id, resetPassword)
+      setUsers(current => current.map(item => (item.id === resetTarget.id ? { ...item, password: resetPassword } : item)))
+      setResetTarget(null)
+      setResetPassword('')
+      showToast(`已重置「${resetTarget.username}」的密码`)
+    } catch (reason) {
+      setResetError(reason instanceof Error ? reason.message : '重置密码失败，请稍后重试')
+    } finally {
+      setResetBusy(false)
+    }
+  }
+
   if (!authenticated) {
     return (
       <main className="admin-auth-screen">
-        <div className="auth-grain" aria-hidden="true" />
-        <a className="admin-back-link" href="/"><ArrowLeft size={16} />返回普通登录</a>
-        <section className="admin-login-card" aria-labelledby="admin-login-title">
-          <div className="admin-seal"><ShieldCheck size={25} /></div>
-          <p className="panel-kicker">PRIVATE ADMINISTRATION</p>
-          <h1 id="admin-login-title">开发者后台</h1>
-          <p className="admin-intro">用于本地逻辑调试与账号查询。登录凭据不会保存在此设备的长期存储中。</p>
-          <form onSubmit={submit}>
-            <label htmlFor="admin-username">管理员账号
-              <input id="admin-username" name="username" autoFocus autoComplete="username" value={username} onChange={event => setUsername(event.target.value)} placeholder="请输入管理员账号" required />
-            </label>
-            <label htmlFor="admin-password">管理员密码
-              <input id="admin-password" name="password" type="password" autoComplete="current-password" value={password} onChange={event => setPassword(event.target.value)} placeholder="请输入管理员密码" required />
-            </label>
-            {error && <div className="form-error" role="alert">{error}</div>}
-            <button className="primary-btn admin-login-submit" disabled={busy}>{busy ? '正在验证…' : '进入开发者后台'}</button>
-          </form>
-          <footer>管理入口 · 请妥善保管账号凭据</footer>
-        </section>
+        <a className="glass-circle admin-back" href="/" aria-label="返回主站"><ArrowLeft /></a>
+        <div className="floating-tools">
+          <ThemeToggle theme={theme} onToggle={onToggleTheme} />
+        </div>
+
+        <div className="admin-auth-column">
+          <h1 className="brand-title">开发者后台</h1>
+
+          <section className="glass-island admin-login-card" aria-labelledby="admin-login-title">
+            <h2 id="admin-login-title">管理员登录</h2>
+            <form onSubmit={submit}>
+              <label className="field">
+                <span>管理员账号</span>
+                <input
+                  id="admin-username"
+                  name="username"
+                  autoFocus
+                  autoComplete="username"
+                  value={username}
+                  onChange={event => setUsername(event.target.value)}
+                  placeholder="请输入管理员账号"
+                  required
+                />
+              </label>
+              <label className="field">
+                <span>管理员密码</span>
+                <input
+                  id="admin-password"
+                  name="password"
+                  type="password"
+                  autoComplete="current-password"
+                  value={password}
+                  onChange={event => setPassword(event.target.value)}
+                  placeholder="请输入管理员密码"
+                  required
+                />
+              </label>
+              {error && <div className="form-error" role="alert">{error}</div>}
+              <button type="submit" className="primary-capsule" disabled={busy}>
+                {busy ? '正在验证…' : '进入开发者后台'}
+              </button>
+            </form>
+          </section>
+        </div>
       </main>
     )
   }
@@ -123,32 +188,112 @@ export function AdminScreen() {
   return (
     <main className="admin-screen">
       <header className="admin-topbar">
-        <a className="admin-wordmark" href="/" aria-label="返回推大十普通页面"><span className="small-seal">十</span><span><b>推大十</b><small>ADMIN CONSOLE</small></span></a>
-        <div className="admin-heading"><p>开发者后台</p><h1>{section === 'rooms' ? '房间调试' : '注册用户'}</h1></div>
-        <button className="ghost-btn admin-logout" type="button" onClick={() => void logout()} disabled={busy}><LogOut size={16} />退出</button>
+        <a className="glass-circle" href="/" aria-label="返回主站"><ArrowLeft /></a>
+        <div className="admin-title"><b>开发者后台</b></div>
+        <div className="top-actions">
+          <ThemeToggle theme={theme} onToggle={onToggleTheme} />
+          <button type="button" className="secondary-capsule admin-logout" onClick={() => void logout()} disabled={busy}>
+            <LogOut />
+            退出
+          </button>
+        </div>
       </header>
 
-      <nav className="admin-nav" aria-label="管理员功能"><button type="button" className={section === 'rooms' ? 'active' : ''} onClick={() => setSection('rooms')}><DoorOpen size={16} />房间调试</button><button type="button" className={section === 'users' ? 'active' : ''} onClick={() => setSection('users')}><UserRound size={16} />注册用户</button></nav>
+      <nav className="segmented admin-segments" role="tablist" aria-label="管理员功能">
+        <button type="button" role="tab" aria-selected={section === 'rooms'} className={section === 'rooms' ? 'active' : ''} onClick={() => setSection('rooms')}>房间调试</button>
+        <button type="button" role="tab" aria-selected={section === 'users'} className={section === 'users' ? 'active' : ''} onClick={() => setSection('users')}>注册用户</button>
+      </nav>
 
-      {section === 'rooms' ? <AdminRoomsPanel onUnauthorized={unauthorized} /> : <section className="admin-content" aria-labelledby="users-title">
-        <div className="admin-summary">
-          <div><span>REGISTERED ACCOUNTS</span><h2 id="users-title">用户名册</h2><p>仅显示账号编号、账号名称与注册时间，不展示密码或其他敏感字段。</p></div>
-          <div className="admin-summary-actions"><span className="admin-count"><b>{count}</b><small>注册用户</small></span><button className="ghost-btn" type="button" onClick={() => void loadUsers()} disabled={refreshing}><RefreshCw size={16} className={refreshing ? 'spinning' : ''} />{refreshing ? '刷新中…' : '刷新列表'}</button></div>
+      {section === 'rooms' ? (
+        <AdminRoomsPanel onUnauthorized={unauthorized} />
+      ) : (
+        <section className="admin-content" aria-labelledby="users-title">
+          <header className="section-head">
+            <h2 id="users-title">注册用户</h2>
+            <div className="admin-head-actions">
+              <span className="beans-pill">{count} 位</span>
+              <button type="button" className="glass-circle" aria-label="刷新用户列表" disabled={refreshing} onClick={() => void loadUsers()}>
+                <RefreshCw className={refreshing ? 'spinning' : ''} />
+              </button>
+            </div>
+          </header>
+
+          {error && (
+            <div className="form-error admin-error" role="alert">
+              <span>{error}</span>
+              <button type="button" className="text-action" onClick={() => void loadUsers()}>重新加载</button>
+            </div>
+          )}
+
+          {refreshing && users.length === 0 ? (
+            <div className="glass-island admin-empty"><RefreshCw className="spinning" /><span>正在载入用户…</span></div>
+          ) : !error && users.length === 0 ? (
+            <div className="glass-island admin-empty"><UserRound /><span>暂无注册用户</span></div>
+          ) : (
+            <div className="admin-user-list">
+              {users.map(user => (
+                <article className="glass-island admin-user-card" key={user.id}>
+                  <div className="admin-user-field admin-user-id">
+                    <span>用户编号</span>
+                    <code>{user.id}</code>
+                  </div>
+                  <div className="admin-user-field admin-user-name">
+                    <span>账号名称</span>
+                    <b><i><UserRound /></i>{user.username}</b>
+                  </div>
+                  <div className="admin-user-field admin-user-password">
+                    <span>密码</span>
+                    {user.password ? <code>{user.password}</code> : <em>历史加密，重登或重置后可见</em>}
+                  </div>
+                  <div className="admin-user-field admin-user-created">
+                    <span>注册时间</span>
+                    <time dateTime={user.createdAt}>{formatCreatedAt(user.createdAt)}</time>
+                  </div>
+                  <div className="admin-user-action">
+                    <button type="button" className="secondary-capsule admin-reset-btn" onClick={() => openReset(user)}>
+                      <KeyRound />
+                      重置密码
+                    </button>
+                  </div>
+                </article>
+              ))}
+            </div>
+          )}
+        </section>
+      )}
+
+      {resetTarget && (
+        <div className="sheet-scrim" role="presentation" onClick={() => setResetTarget(null)}>
+          <form className="bottom-sheet" onSubmit={submitReset} onClick={event => event.stopPropagation()}>
+            <div className="sheet-grabber" />
+            <header className="sheet-head">
+              <h2>重置密码</h2>
+              <button type="button" className="glass-circle" aria-label="关闭" onClick={() => setResetTarget(null)}><X /></button>
+            </header>
+            <p className="admin-reset-target">{resetTarget.username}</p>
+            <label className="field">
+              <span>新密码</span>
+              <input
+                autoFocus
+                type="text"
+                autoComplete="new-password"
+                value={resetPassword}
+                onChange={event => setResetPassword(event.target.value)}
+                placeholder="至少 8 个字符"
+                minLength={8}
+                required
+              />
+            </label>
+            {resetError && <div className="form-error" role="alert">{resetError}</div>}
+            <button type="submit" className="primary-capsule" disabled={resetBusy}>
+              {resetBusy ? '正在保存…' : '保存新密码'}
+            </button>
+            <button type="button" className="secondary-capsule" onClick={() => setResetTarget(null)}>取消</button>
+          </form>
         </div>
+      )}
 
-        {error && <div className="admin-error" role="alert">{error}<button type="button" onClick={() => void loadUsers()}>重新加载</button></div>}
-
-        <div className="admin-user-table-wrap">
-          <table className="admin-user-table">
-            <thead><tr><th scope="col">用户编号</th><th scope="col">账号名称</th><th scope="col">注册时间</th></tr></thead>
-            <tbody>
-              {users.map(user => <tr key={user.id}><td data-label="用户编号"><code>{user.id}</code></td><td data-label="账号名称"><span className="admin-user-name"><i><UserRound size={15} /></i>{user.username}</span></td><td data-label="注册时间"><time dateTime={user.createdAt}>{formatCreatedAt(user.createdAt)}</time></td></tr>)}
-            </tbody>
-          </table>
-          {!refreshing && !error && users.length === 0 && <div className="admin-empty"><UserRound size={28} /><b>暂无注册用户</b><span>新用户注册后会显示在这里。</span></div>}
-          {refreshing && users.length === 0 && <div className="admin-empty"><RefreshCw className="spinning" size={25} /><b>正在载入用户…</b></div>}
-        </div>
-      </section>}
+      {message && <div className="toast" role="status" aria-live="polite">{message}</div>}
     </main>
   )
 }

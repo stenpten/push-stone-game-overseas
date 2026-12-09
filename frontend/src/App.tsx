@@ -12,9 +12,19 @@ import type { AuthUser, GameState, RoomListItem, RoomResultSummary, RoomRole } f
 interface ActiveRoom { room: RoomListItem; role: RoomRole }
 
 export default function App() {
-  if (window.location.pathname.replace(/\/+$/, '') === '/admin') return <AdminScreen />
+  if (window.location.pathname.replace(/\/+$/, '') === '/admin') return <AdminApp />
 
   return <GameApp />
+}
+
+function AdminApp() {
+  const { theme, toggleTheme } = useTheme()
+
+  return (
+    <div className="player-ui" data-theme={theme}>
+      <AdminScreen theme={theme} onToggleTheme={toggleTheme} />
+    </div>
+  )
 }
 
 function GameApp() {

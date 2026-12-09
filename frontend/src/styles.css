@@ -1,91 +1,27 @@
-@import url('https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@500;600;700&family=Noto+Sans+SC:wght@400;500;600;700&display=swap');
-
 /* =====================================================================
-   legacy：仅 /admin 使用，勿动
-   AdminScreen 不在 .player-ui 作用域内，依赖以下旧变量与共享类保持浅色观感。
+   基础 reset
+   玩家端与开发者后台均包裹在 .player-ui 中，共用同一套液态玻璃主题变量。
    ===================================================================== */
 :root {
-  font-family: "Noto Sans SC", "PingFang SC", "Microsoft YaHei", sans-serif;
-  color: #23332d;
-  background: #f2efe7;
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC",
+    "Hiragino Sans GB", "Noto Sans SC", "Microsoft YaHei", sans-serif;
   font-synthesis: none;
   text-rendering: optimizeLegibility;
-  --paper: #f7f4ed;
-  --paper-strong: #fffdf8;
-  --paper-muted: #ece8df;
-  --ink: #23332d;
-  --ink-soft: #6d7b74;
-  --felt: #356c5a;
-  --felt-deep: #244f42;
-  --felt-light: #4b826f;
-  --wood: #74503a;
-  --gold: #b38a4e;
-  --gold-light: #ddc596;
-  --cinnabar: #a84b3f;
-  --line: #ded8cb;
-  --line-dark: rgba(244, 231, 195, .22);
-  --panel: rgba(255, 253, 248, .94);
-  --shadow-sm: 0 6px 22px rgba(48, 55, 48, .08);
-  --shadow-lg: 0 24px 70px rgba(39, 49, 43, .16);
 }
 
 * { box-sizing: border-box; }
-html { min-width: 320px; background: var(--paper); }
+html { min-width: 320px; }
 body { margin: 0; min-width: 320px; min-height: 100vh; overflow-x: hidden; }
 button, input { font: inherit; }
 button { -webkit-tap-highlight-color: transparent; }
-button:focus-visible, input:focus-visible { outline: 3px solid rgba(179, 138, 78, .35); outline-offset: 2px; }
-button:disabled { cursor: not-allowed; opacity: .42; filter: saturate(.55); }
-
-.primary-btn, .danger-btn, .ghost-btn, .mini-action, .deal-buttons button {
-  min-height: 44px;
-  border-radius: 11px;
-  border: 1px solid transparent;
-  padding: 0 18px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  font-weight: 700;
-  cursor: pointer;
-  transition: background .18s ease, border-color .18s ease, color .18s ease, box-shadow .18s ease;
-  white-space: nowrap;
-}
-.primary-btn { color: #fffdf7; background: #315f50; border-color: #315f50; box-shadow: 0 7px 18px rgba(42, 86, 71, .18); }
-.primary-btn:hover:not(:disabled) { background: #274f42; box-shadow: 0 9px 22px rgba(42, 86, 71, .24); }
-.danger-btn { color: #fffaf5; background: var(--cinnabar); border-color: var(--cinnabar); }
-.danger-btn:hover:not(:disabled) { background: #8f3e34; }
-.ghost-btn { color: #4f625a; background: transparent; border-color: #d4cec2; }
-.ghost-btn:hover:not(:disabled) { color: #274f42; border-color: #8ba597; background: #f4f7f4; }
-.icon-btn { width: 42px; height: 42px; display: inline-grid; place-items: center; padding: 0; border: 1px solid #d7d1c5; border-radius: 11px; color: #52645c; background: #fffdf8; cursor: pointer; }
-.icon-btn:hover { background: #f2f5f2; border-color: #a6b6ad; }
-.panel-kicker { color: #d9c28f; letter-spacing: .18em; font-size: 12px; font-weight: 700; }
-.small-seal { width: 38px; height: 38px; border-radius: 6px; font-size: 18px; font-family: "Noto Serif SC", serif; display: grid; place-items: center; color: #fff5df; background: var(--cinnabar); border: 1px solid #c87365; box-shadow: inset 0 0 0 3px rgba(104, 31, 22, .22); }
-.seal { width: 58px; height: 58px; font-size: 28px; border-radius: 8px; font-family: "Noto Serif SC", serif; display: grid; place-items: center; color: #fff5df; background: var(--cinnabar); border: 1px solid #c87365; box-shadow: inset 0 0 0 3px rgba(104, 31, 22, .22); }
-.auth-grain { position: absolute; inset: 0; pointer-events: none; opacity: .13; background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 180 180' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.7' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='.13'/%3E%3C/svg%3E"); }
-.form-error { background: #faebe7; border: 1px solid #eac8c0; color: #8d3e33; border-radius: 10px; padding: 11px 13px; font-size: 13px; }
+button:disabled { cursor: not-allowed; }
 .spinning { animation: spin 1s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
-.modal-backdrop { position: fixed; inset: 0; z-index: 90; display: grid; place-items: center; padding: 16px; background: rgba(29,42,35,.56); backdrop-filter: blur(9px); }
-.modal-close { position: absolute; right: 12px; top: 12px; width: 38px; height: 38px; display: grid; place-items: center; border: 1px solid #dfdad0; border-radius: 50%; color: #68756e; background: #f7f4ed; cursor: pointer; }
-.modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 22px; }
-.toast { position: fixed; z-index: 120; top: 86px; left: 50%; transform: translateX(-50%); min-width: 220px; max-width: min(90vw,480px); padding: 12px 18px; border: 1px solid #cfc6b3; border-radius: 11px; background: rgba(255,253,248,.98); box-shadow: var(--shadow-lg); color: #395348; text-align: center; font-size: 13px; animation: toast-in .25s ease-out; }
-@keyframes toast-in { from { transform: translate(-50%,-8px); opacity: 0; } }
-.loading-screen { min-height: 100vh; display: grid; place-content: center; justify-items: center; gap: 14px; background: radial-gradient(circle,#fffdf8,#eee9df 68%); color: #65736c; }
-.loading-screen .seal { width: 54px; height: 54px; font-size: 25px; animation: float 1.8s ease-in-out infinite; }
-.loading-screen p { font: 500 14px "Noto Serif SC", serif; letter-spacing: .12em; }
-@keyframes float { 50% { transform: translateY(-5px); } }
-.wordmark { display: flex; align-items: center; gap: 11px; }
-.wordmark b { display: block; font: 700 20px/1.1 "Noto Serif SC", serif; letter-spacing: .08em; color: #23463a; }
-.wordmark small { color: #87928c; font-size: 10px; }
-.deal-buttons { display: flex; gap: 5px; }
-.deal-buttons button { min-height: 40px; padding: 0 10px; background: #edf2ee; border-color: #ccd9d1; color: #426052; font-size: 10px; }
-.deal-buttons button:hover:not(:disabled) { background: #dfeae3; }
 
 /* =====================================================================
-   玩家端：Apple Liquid Glass
+   玩家端 / 开发者后台：Apple Liquid Glass
    B 午夜钛黑（data-theme="dark"） / C 空间雾面（data-theme="light"）
-   全部样式严格限定在 .player-ui 作用域内，/admin 不受影响。
+   全部样式严格限定在 .player-ui 作用域内。
    ===================================================================== */
 
 html:has(.player-ui[data-theme="dark"]) { background: #000; }

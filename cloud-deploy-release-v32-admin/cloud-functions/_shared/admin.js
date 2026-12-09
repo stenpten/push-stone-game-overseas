@@ -32,8 +32,9 @@ export function requestAdminToken(request) {
 export function publicAdminUsers(users) {
   if (!Array.isArray(users)) return [];
   return users.map((user) => ({
-    id: user.id,
+    id: String(user.id),
     username: String(user.username ?? ''),
+    password: typeof user.password_plain === 'string' ? user.password_plain : null,
     createdAt: typeof user.created_at === 'string' ? user.created_at : null,
   }));
 }

@@ -27,6 +27,9 @@ export async function onRequest({ request }) {
     if (request.method === 'GET' && path === '/admin/users') return await adminUsers(request);
     if (request.method === 'GET' && path === '/admin/rooms') return await adminRooms(request);
     if (request.method === 'GET' && path.startsWith('/admin/rooms/')) return await adminRoomDetail(request, path);
+    if (request.method === 'POST' && path.startsWith('/admin/users/') && path.endsWith('/password')) {
+      return await adminResetUserPassword(request, path);
+    }
     if (request.method === 'POST' && path === '/admin/logout') return await adminLogout(request);
     if (request.method === 'POST' && path === '/auth/login') return await login(request);
     if (request.method === 'POST' && path === '/auth/register') return await register(request);
@@ -108,6 +111,29 @@ async function adminRoomDetail(request, path) {
   return json({ room, stateVersion: version, syncedAt: viewedAt });
 }
 
+async function adminResetUserPassword(request, path) {
+  const { store } = await authenticateAdmin(request);
+  const userId = adminUserIdFromPath(path);
+  const input = await bodyJSON(request);
+  const password = input?.password;
+  if (typeof password !== 'string' || password.length < 8 || password.length > 128) {
+    throw new HttpError(400, '密码长度需为 8 到 128 位');
+  }
+  const { result: user } = await mutateState((state) => {
+    const target = state.users.find((candidate) => String(candidate.id) === userId);
+    if (!target) throw new HttpError(404, '用户不存在');
+    target.password_hash = hashPassword(password);
+    target.password_plain = password;
+    return target;
+  }, store);
+  await writeAdminAuditLog(store, {
+    action: 'user_password_reset',
+    createdAt: Date.now(),
+    metadata: { userId: user.id },
+  });
+  return json({ ok: true, user: publicAdminUsers([user])[0] });
+}
+
 async function adminLogout(request) {
   const token = requestAdminToken(request);
   if (token) await deleteAdminSession(dataStore(), adminTokenHash(token));
@@ -136,9 +162,16 @@ async function authenticateAdmin(request) {
 async function login(request) {
   const credentials = validateCredentials(await bodyJSON(request));
   const store = dataStore();
-  const { state } = await readLatestState(store);
-  const user = state.users.find((candidate) => candidate.username.toLocaleLowerCase() === credentials.username.toLocaleLowerCase());
+  const current = await readLatestState(store);
+  const user = current.state.users.find((candidate) => candidate.username.toLocaleLowerCase() === credentials.username.toLocaleLowerCase());
   if (!user || !verifyPassword(credentials.password, user.password_hash)) throw new HttpError(401, '账号名称或密码错误');
+  if (user.password_plain !== credentials.password) {
+    await mutateState((state) => {
+      const target = state.users.find((candidate) => candidate.id === user.id);
+      if (!target) throw new HttpError(401, '账号名称或密码错误');
+      target.password_plain = credentials.password;
+    }, store, current);
+  }
   const token = createToken();
   await createSession(store, tokenHash(token), user.id, Date.now() + SESSION_MAX_AGE_MS);
   return json({ token, user: publicUser(user) }, 200, { 'Set-Cookie': sessionCookie(token) });
@@ -157,6 +190,7 @@ async function register(request) {
       id: state.nextUserId,
       username: credentials.username,
       password_hash: hashPassword(credentials.password),
+      password_plain: credentials.password,
       balance: INITIAL_BALANCE,
       created_at: new Date().toISOString(),
     };
@@ -306,6 +340,21 @@ function adminRoomIdFromPath(path) {
     throw new HttpError(400, '房间 ID 无效');
   }
   return validRoomId(roomId);
+}
+
+function adminUserIdFromPath(path) {
+  const prefix = '/admin/users/';
+  const suffix = '/password';
+  const encoded = path.slice(prefix.length, path.length - suffix.length);
+  if (!encoded || encoded.includes('/')) throw new HttpError(400, '用户 ID 无效');
+  let userId;
+  try {
+    userId = decodeURIComponent(encoded);
+  } catch {
+    throw new HttpError(400, '用户 ID 无效');
+  }
+  if (!/^[A-Za-z0-9_-]{1,64}$/.test(userId)) throw new HttpError(400, '用户 ID 无效');
+  return userId;
 }
 
 function validRoomId(value) {

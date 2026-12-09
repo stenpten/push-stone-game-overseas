@@ -122,8 +122,6 @@ export function AuthScreen({
             </button>
           </form>
         </section>
-
-        <a className="admin-entry-link" href="/admin">管理员查询</a>
       </div>
     </main>
   )

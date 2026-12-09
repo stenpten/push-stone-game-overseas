@@ -57,12 +57,6 @@
   color: var(--danger);
   font-size: 13px;
 }
-.player-ui .admin-entry-link {
-  color: var(--text-3);
-  font-size: 13px;
-  text-decoration: none;
-}
-.player-ui .admin-entry-link:hover { color: var(--text-2); }
 
 /* ── 大厅 ── */
 .player-ui .lobby-screen {
@@ -153,13 +147,29 @@
   font-size: 12px;
   font-style: normal;
 }
-.player-ui .account-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 2px 4px;
+.player-ui .account-identity {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  padding: 6px 0 8px;
+}
+.player-ui .account-avatar {
+  width: 56px;
+  height: 56px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--fill);
+  border: .5px solid var(--glass-border);
+  box-shadow: inset 0 .5px 0 0 var(--glass-highlight);
+  color: var(--text-2);
+}
+.player-ui .account-avatar svg { width: 24px; height: 24px; }
+.player-ui .account-identity b {
+  font: 600 20px/1.2 var(--font-ui);
   color: var(--text-1);
-  font-size: 15px;
+  text-align: center;
+  overflow-wrap: anywhere;
 }
 
 /* ── 结算抽屉 ── */
