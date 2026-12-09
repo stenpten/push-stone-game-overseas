@@ -189,4 +189,70 @@ describe('GameEngine 服务器原子校验与持久结算', () => {
     assert.equal((db.prepare('SELECT COUNT(*) count FROM bets WHERE settled=1').get() as { count: number }).count, 1);
     assert.equal((db.prepare("SELECT COUNT(*) count FROM ledger WHERE type LIKE '%commission%' OR type LIKE '%fee%'").get() as { count: number }).count, 0);
   });
+
+  it('下一局继承房主与庄家，第 2 局不丢失 ownerId/bankerId', async () => {
+    const { engine } = setup(); await openBetting(engine);
+    await engine.placeBet(2, 'tian', 100); await engine.closeBetting(1);
+    await engine.claimCut(2); await engine.cut(2, 1);
+    await engine.chooseMode(1, 'normal'); await engine.dealRound(1, 4);
+    const bankerCards = engine.publicState(1).hands.banker;
+    await engine.submitCombination(1, 'banker', bankerCards.slice(0, 2).map((card) => card.id));
+    await engine.claimSelector(2, 'tian');
+    const gateCards = engine.publicState(2).hands.tian;
+    await engine.submitCombination(2, 'tian', gateCards.slice(0, 2).map((card) => card.id));
+    assert.equal(engine.publicState(1).phase, 'settled');
+
+    await engine.nextRound(1);
+    const next = engine.publicState(1);
+    assert.equal(next.round, 2);
+    assert.equal(next.ownerId, 1);
+    assert.equal(next.bankerId, 1);
+    assert.deepEqual(next.bankerCandidates, [1]);
+    assert.equal(next.phase, 'waiting');
+  });
+
+  it('首次发牌未选模式超时后按普通模式自动发满四张', async () => {
+    const { engine } = setup(); await openBetting(engine);
+    await engine.placeBet(2, 'tian', 100); await engine.closeBetting(1);
+
+    const cutDeadline = engine.publicState(1).phaseDeadline!;
+    assert.equal(await engine.runDueTimeout(cutDeadline + 1), true);
+    const afterCut = engine.publicState(1);
+    assert.equal(afterCut.phase, 'deal_choice');
+    assert.equal(afterCut.mode, undefined);
+    const dealDeadline = afterCut.phaseDeadline!;
+    assert.ok(dealDeadline > Date.now());
+
+    assert.equal(await engine.runDueTimeout(dealDeadline + 1), true);
+    const afterDeal = engine.publicState(1);
+    assert.equal(afterDeal.phase, 'gate_selection');
+    assert.equal(afterDeal.mode, 'normal');
+    assert.equal(afterDeal.hands.banker.length, 4);
+    for (const gate of ['chu', 'tian', 'mo'] as const) assert.equal(afterDeal.hands[gate].length, 4);
+  });
+
+  it('平局时退还本金且本金净额为 0', async () => {
+    const { db } = setup();
+    const bankerCards = [card(4, 'spade'), card(6, 'heart'), card(4, 'diamond'), card(5, 'club')];
+    const gateCards = [card(5, 'spade'), card(6, 'heart'), card(4, 'spade'), card(4, 'heart')];
+    const state = JSON.parse((db.prepare('SELECT state_json FROM games WHERE id=1').get() as { state_json: string }).state_json);
+    Object.assign(state, {
+      phase: 'gate_selection', bankerId: 1, ownerId: 1,
+      players: { 1: { userId: 1, username: '庄家', connected: true, left: false }, 2: { userId: 2, username: '闲甲', connected: true, left: false } },
+      bets: [{ userId: 2, username: '闲甲', gate: 'tian', amount: 100, settled: false }], totalBet: 100,
+      hands: { chu: [], tian: gateCards, mo: [], banker: bankerCards },
+      combinations: { banker: buildHand(bankerCards, ['spade-4', 'heart-6']) },
+      selectors: { tian: 2 }, bankerRevealed: false, gateCardsRevealed: {}, results: {},
+    });
+    db.prepare('UPDATE users SET balance=900 WHERE id=2').run();
+    db.prepare("INSERT INTO bets(game_id,user_id,gate,amount) VALUES (1,2,'tian',100)").run();
+    db.prepare('UPDATE games SET state_json=? WHERE id=1').run(JSON.stringify(state));
+    const engine = new GameEngine(db);
+
+    await engine.submitCombination(2, 'tian', ['spade-5', 'heart-6']);
+    assert.equal(engine.publicState(2).results.tian, 'draw');
+    assert.equal((db.prepare('SELECT balance FROM users WHERE id=2').get() as { balance: number }).balance, 1000);
+    assert.equal(engine.publicState(1).bankerNet, 0);
+    assert.deepEqual(db.prepare('SELECT result,net FROM bets WHERE user_id=2').get(), { result: 'draw', net: 0 });
+  });
 });

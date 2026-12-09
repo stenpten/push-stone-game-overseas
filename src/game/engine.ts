@@ -102,7 +102,7 @@ export class GameEngine {
       const player = this.state.players[userId];
       if (!player) return;
       player.connected = false;
-      if (this.isParticipant(userId) && !player.left && !['waiting', 'settled'].includes(this.state.phase)) {
+      if (this.isParticipant(userId) && !player.left && !['waiting', 'settled', 'dissolved'].includes(this.state.phase)) {
         if (!this.state.paused) this.state.pausedAt = Date.now();
         this.state.paused = true;
         this.state.waitingFor = [...new Set([...this.state.waitingFor, userId])];
@@ -132,6 +132,10 @@ export class GameEngine {
     return this.atomic(() => {
       const player = this.state.players[userId];
       if (!player) return;
+      const roundInProgress = !['waiting', 'settled', 'dissolved'].includes(this.state.phase);
+      if (this.state.bankerId === userId && (roundInProgress || this.state.bets.some((bet) => !bet.settled))) {
+        throw new Error('牌局进行中庄家不能离开，请使用解散房间');
+      }
       player.left = true;
       player.connected = false;
       this.state.waitingFor = this.state.waitingFor.filter((id) => id !== userId);
@@ -282,7 +286,7 @@ export class GameEngine {
     this.state.cutRank = cutCard.rank;
     this.state.firstPosition = firstPosition(cutCard.rank);
     this.state.phase = 'deal_choice';
-    delete this.state.phaseDeadline;
+    this.state.phaseDeadline = Date.now() + positiveDuration('DEAL_CHOICE_TIMEOUT_MS', 20_000);
     audit(this.db, 'cut.completed', { cutIndex, cutCard, firstPosition: this.state.firstPosition, automatic }, this.state.id, userId);
     this.persist();
   }
@@ -355,7 +359,9 @@ export class GameEngine {
         this.performCut(1 + secureIndex(31), undefined, true);
         return true;
       }
-      if (this.state.phase === 'deal_choice' && this.state.mode === 'normal') {
+      if (this.state.phase === 'deal_choice') {
+        this.state.mode ??= 'normal';
+        if (this.state.mode !== 'normal') return false;
         const remaining = 4 - this.state.hands.banker.length;
         const start = POSITIONS.indexOf(this.state.firstPosition!);
         for (let offset = 0; offset < 4; offset += 1) this.dealTo(POSITIONS[(start + offset) % 4]!, remaining);
@@ -467,6 +473,9 @@ export class GameEngine {
       next.round = this.state.round + 1;
       next.bankerNet = this.state.bankerNet;
       next.players = oldPlayers;
+      next.ownerId = this.state.ownerId;
+      next.bankerId = this.state.bankerId;
+      next.bankerCandidates = [...this.state.bankerCandidates];
       next.phase = 'waiting';
       const result = this.db.prepare("INSERT INTO games(room_id,round_no,state_json,status) VALUES (1,?,?, 'active')")
         .run(next.round, JSON.stringify(next));

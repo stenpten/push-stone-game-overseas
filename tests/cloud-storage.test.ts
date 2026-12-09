@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { mutateState, readLatestState } from '../cloud-deploy/cloud-functions/_shared/storage.js';
+import { mutateState, readLatestState } from '../cloud-deploy-release-v32-admin/cloud-functions/_shared/storage.js';
 
 type Stored = Record<string, any>;
 

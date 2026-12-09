@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { buildHand, canCannonAtCutRank, compareGateToBanker, compareStrength, createDeck, firstPosition, gateBeatsBanker, isBomb, pairStrength, shuffle, validateRoundDeal, type Card, type HandResult, type Suit } from '../src/game/rules.js';
-import { buildHand as buildCloudHand, canCannonAtCutRank as canCloudCannonAtCutRank, compareGateToBanker as compareCloudGateToBanker, compareStrength as compareCloudStrength, firstPosition as firstCloudPosition } from '../cloud-deploy/cloud-functions/_shared/rules.js';
+import { buildHand as buildCloudHand, canCannonAtCutRank as canCloudCannonAtCutRank, compareGateToBanker as compareCloudGateToBanker, compareStrength as compareCloudStrength, firstPosition as firstCloudPosition } from '../cloud-deploy-release-v32-admin/cloud-functions/_shared/rules.js';
 
 const card = (rank: number, suit: Suit): Card => ({ id: `${suit}-${rank}`, rank, suit });
 type CardSpec = readonly [rank: number, suit: Suit];

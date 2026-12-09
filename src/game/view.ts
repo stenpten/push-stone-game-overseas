@@ -69,6 +69,7 @@ export function toClientState(state: GameState, viewerId: number, db: GameDataba
     ...(state.bankerId ? { bankerId: String(state.bankerId) } : {}),
     bankerCandidates: state.bankerCandidates.map(String), limit: state.limit ?? 0, accepted: state.totalBet,
     bankerNet: state.bankerNet ?? loadBankerNet(db, state.id, state.bankerId),
+    refillCount: 0, totalPrincipal: 0, canRefill: false,
     ...(state.cutOwnerId ? { cutOwnerId: String(state.cutOwnerId) } : {}),
     ...(state.cutRank ? { cutRank: state.cutRank } : {}),
     ...(state.firstPosition ? { firstSeat: seatMap[state.firstPosition] } : {}),

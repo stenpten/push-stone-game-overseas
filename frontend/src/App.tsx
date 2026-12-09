@@ -2,8 +2,8 @@ import { useEffect, useState } from 'react'
 import { AdminScreen } from './components/AdminScreen'
 import { AuthScreen } from './components/AuthScreen'
 import { LobbyScreen, ResultSummary } from './components/LobbyScreen'
-import { MusicControl } from './components/MusicControl'
 import { TableScreen } from './components/TableScreen'
+import { useTheme } from './components/ThemeToggle'
 import { demoState } from './demo'
 import { api, summaryFromState } from './services/api'
 import { connectGame, sendAction } from './services/socket'
@@ -18,6 +18,7 @@ export default function App() {
 }
 
 function GameApp() {
+  const { theme, toggleTheme } = useTheme()
   const [user, setUser] = useState<AuthUser | null>(null)
   const [activeRoom, setActiveRoom] = useState<ActiveRoom | null>(null)
   const [state, setState] = useState<GameState | null>(null)
@@ -72,6 +73,8 @@ function GameApp() {
   }
 
   async function leaveTable() {
+    // 闲家离桌前先静默释放选牌 / 切牌权，失败不阻塞返回大厅。
+    if (state && state.bankerId !== state.selfId) await sendAction('LEAVE_ROOM').catch(() => undefined)
     setConnected(false)
     setState(null)
     setActiveRoom(null)
@@ -108,22 +111,43 @@ function GameApp() {
     setSummary(null)
   }
 
-  if (loading) return <div className="player-ui"><MusicControl /><div className="loading-screen"><span className="seal">石</span><p>正在载入…</p></div></div>
+  if (loading) {
+    return (
+      <div className="player-ui" data-theme={theme}>
+        <div className="loading-screen"><span className="loading-ring" /></div>
+      </div>
+    )
+  }
 
-  return <div className="player-ui">
-    {!(activeRoom && state) && <MusicControl />}
-    {!user ? <AuthScreen onAuthenticated={authenticated} /> : activeRoom && state ? (
-      <TableScreen
-        state={state}
-        room={activeRoom.room}
-        role={activeRoom.role}
-        toast={showToast}
-        onLeave={leaveTable}
-        onDissolve={dissolveTable}
-        connected={connected}
-      />
-    ) : <LobbyScreen user={user} onEnter={(room, role, initialState) => void enterRoom(room, role, initialState)} onRename={renameAccount} onLogout={logout} toast={showToast} />}
-    {summary && <ResultSummary summary={summary} onClose={() => setSummary(null)} />}
-    {message && <div className="toast" role="status" aria-live="polite">{message}</div>}
-  </div>
+  return (
+    <div className="player-ui" data-theme={theme}>
+      {!user ? (
+        <AuthScreen onAuthenticated={authenticated} theme={theme} onToggleTheme={toggleTheme} />
+      ) : activeRoom && state ? (
+        <TableScreen
+          state={state}
+          room={activeRoom.room}
+          role={activeRoom.role}
+          toast={showToast}
+          onLeave={leaveTable}
+          onDissolve={dissolveTable}
+          connected={connected}
+          theme={theme}
+          onToggleTheme={toggleTheme}
+        />
+      ) : (
+        <LobbyScreen
+          user={user}
+          onEnter={(room, role, initialState) => void enterRoom(room, role, initialState)}
+          onRename={renameAccount}
+          onLogout={logout}
+          toast={showToast}
+          theme={theme}
+          onToggleTheme={toggleTheme}
+        />
+      )}
+      {summary && <ResultSummary summary={summary} onClose={() => setSummary(null)} />}
+      {message && <div className="toast" role="status" aria-live="polite">{message}</div>}
+    </div>
+  )
 }

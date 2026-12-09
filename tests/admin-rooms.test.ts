@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { publicAdminRoomDetail, publicAdminRooms } from '../cloud-deploy/cloud-functions/_shared/adminRooms.js';
+import { publicAdminRoomDetail, publicAdminRooms } from '../cloud-deploy-release-v32-admin/cloud-functions/_shared/adminRooms.js';
 
 function state() {
   return {

@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { adminTokenHash, createAdminToken, publicAdminUsers, validateAdminCredentials } from '../cloud-deploy/cloud-functions/_shared/admin.js';
+import { hashPassword } from '../cloud-deploy-release-v32-admin/cloud-functions/_shared/auth.js';
+
+process.env.ADMIN_USERNAME ??= 'admin';
+process.env.ADMIN_PASSWORD_HASH ??= hashPassword('admin123');
+const { adminTokenHash, createAdminToken, publicAdminUsers, validateAdminCredentials } =
+  await import('../cloud-deploy-release-v32-admin/cloud-functions/_shared/admin.js');
 
 describe('管理员只读认证辅助函数', () => {
   it('仅接受指定管理员凭据并使用固定时序比较', () => {
