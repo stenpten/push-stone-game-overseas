@@ -175,26 +175,24 @@ export function TableScreen({ state, room, role, toast, onLeave, onDissolve, con
           <div className="center-capsule">
             切牌 {state.cutRank ?? '—'} · 首发 {state.firstSeat ? firstSeatNames[state.firstSeat] : '待定'}
           </div>
-          <div className="mid-row">
-            <Seat
-              id="exit"
-              hand={state.gates.exit.hand}
-              gate={state.gates.exit}
-              players={state.players}
-              selfId={state.selfId}
-              canPick={canPickGate('exit')}
-              onPick={() => act('CLAIM_GATE_PICK', { gate: 'exit' })}
-            />
-            <Seat
-              id="end"
-              hand={state.gates.end.hand}
-              gate={state.gates.end}
-              players={state.players}
-              selfId={state.selfId}
-              canPick={canPickGate('end')}
-              onPick={() => act('CLAIM_GATE_PICK', { gate: 'end' })}
-            />
-          </div>
+          <Seat
+            id="exit"
+            hand={state.gates.exit.hand}
+            gate={state.gates.exit}
+            players={state.players}
+            selfId={state.selfId}
+            canPick={canPickGate('exit')}
+            onPick={() => act('CLAIM_GATE_PICK', { gate: 'exit' })}
+          />
+          <Seat
+            id="end"
+            hand={state.gates.end.hand}
+            gate={state.gates.end}
+            players={state.players}
+            selfId={state.selfId}
+            canPick={canPickGate('end')}
+            onPick={() => act('CLAIM_GATE_PICK', { gate: 'end' })}
+          />
           <Seat id="banker" hand={state.bankerHand} banker={banker} players={state.players} selfId={state.selfId} />
         </div>
       </div>

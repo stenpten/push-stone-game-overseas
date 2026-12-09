@@ -415,3 +415,40 @@
   .player-ui .admin-hand-grid { grid-template-columns: minmax(0, 1fr); }
   .player-ui .admin-title b { font-size: 20px; }
 }
+
+/* =====================================================================
+   永利翡翠金丝绒（data-theme="emerald"）：开发者后台
+   ===================================================================== */
+.player-ui[data-theme="emerald"] .admin-title b { color: #EAD09B; }
+.player-ui[data-theme="emerald"] .admin-login-card,
+.player-ui[data-theme="emerald"] .admin-invite-card,
+.player-ui[data-theme="emerald"] .admin-user-card,
+.player-ui[data-theme="emerald"] .admin-room-hero,
+.player-ui[data-theme="emerald"] .admin-block,
+.player-ui[data-theme="emerald"] .admin-empty,
+.player-ui[data-theme="emerald"] .admin-room-item {
+  border-color: rgba(214, 181, 118, .22);
+}
+.player-ui[data-theme="emerald"] .admin-login-card:focus-within,
+.player-ui[data-theme="emerald"] .admin-user-card:focus-within,
+.player-ui[data-theme="emerald"] .admin-block:focus-within,
+.player-ui[data-theme="emerald"] .admin-room-item:focus-visible { border-color: rgba(214, 181, 118, .38); }
+.player-ui[data-theme="emerald"] .admin-invite-pill {
+  background: rgba(0, 0, 0, .32);
+  border-color: rgba(214, 181, 118, .38);
+}
+.player-ui[data-theme="emerald"] .admin-invite-pill b { color: #F0D59E; }
+.player-ui[data-theme="emerald"] .admin-user-password code { color: #F0D59E; }
+.player-ui[data-theme="emerald"] .admin-hand,
+.player-ui[data-theme="emerald"] .admin-metrics > span {
+  background: rgba(0, 0, 0, .30);
+  border: .5px solid rgba(214, 181, 118, .18);
+}
+.player-ui[data-theme="emerald"] .admin-row + .admin-row { border-top-color: rgba(214, 181, 118, .18); }
+.player-ui[data-theme="emerald"] .admin-danger-outline {
+  border-color: rgba(240, 120, 108, .48);
+  background: rgba(214, 72, 62, .14);
+  color: #FF9C92;
+}
+.player-ui[data-theme="emerald"] .admin-live svg { color: #8DE0BC; }
+.player-ui[data-theme="emerald"] .admin-card-row .playing-card { --card-shadow: rgba(0, 0, 0, .44); }

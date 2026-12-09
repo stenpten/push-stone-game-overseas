@@ -217,3 +217,44 @@
   font-size: 13px;
 }
 .player-ui .result-foot b { color: var(--text-1); font-variant-numeric: tabular-nums; }
+
+/* =====================================================================
+   永利翡翠金丝绒（data-theme="emerald"）：登录 / 大厅 / 结算弹窗
+   ===================================================================== */
+.player-ui[data-theme="emerald"] .brand-title {
+  color: #EAD09B;
+  text-shadow: 0 2px 18px rgba(0, 0, 0, .5);
+}
+.player-ui[data-theme="emerald"] .lobby-title b { color: #EAD09B; }
+.player-ui[data-theme="emerald"] .auth-panel,
+.player-ui[data-theme="emerald"] .room-card,
+.player-ui[data-theme="emerald"] .create-island,
+.player-ui[data-theme="emerald"] .finished-list,
+.player-ui[data-theme="emerald"] .lobby-empty {
+  border-color: rgba(214, 181, 118, .22);
+}
+.player-ui[data-theme="emerald"] .room-card:focus-within,
+.player-ui[data-theme="emerald"] .auth-panel:focus-within { border-color: rgba(214, 181, 118, .38); }
+.player-ui[data-theme="emerald"] .room-status {
+  background: rgba(74, 178, 134, .18);
+  color: #8DE0BC;
+}
+.player-ui[data-theme="emerald"] .room-status.playing {
+  background: rgba(214, 181, 118, .16);
+  color: #F0D59E;
+}
+.player-ui[data-theme="emerald"] .account-avatar {
+  background: rgba(214, 181, 118, .12);
+  border-color: rgba(214, 181, 118, .38);
+  color: #DFC086;
+}
+.player-ui[data-theme="emerald"] .bottom-sheet,
+.player-ui[data-theme="emerald"] .result-sheet {
+  background: linear-gradient(180deg, rgba(9, 25, 19, .96), rgba(4, 13, 10, .99));
+  border-top: 1px solid rgba(214, 181, 118, .38);
+}
+.player-ui[data-theme="emerald"] .result-row + .result-row,
+.player-ui[data-theme="emerald"] .finished-row + .finished-row {
+  border-top-color: rgba(214, 181, 118, .18);
+}
+.player-ui[data-theme="emerald"] .result-foot b { color: #F0D59E; }
