@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
-import { ArrowLeft, KeyRound, LogOut, RefreshCw, UserRound, X } from 'lucide-react'
+import { ArrowLeft, KeyRound, LogOut, RefreshCw, Trash2, UserRound, X } from 'lucide-react'
 import { AdminRequestError, adminApi } from '../services/adminApi'
 import type { AdminUser } from '../types'
 import { AdminRoomsPanel } from './AdminRoomsPanel'
 import { ThemeToggle, type Theme } from './ThemeToggle'
+
+const INVITE_CODE = '520saima'
 
 function formatCreatedAt(value: string) {
   const date = new Date(value)
@@ -29,6 +31,7 @@ export function AdminScreen({ theme, onToggleTheme }: Props) {
   const [password, setPassword] = useState('')
   const [users, setUsers] = useState<AdminUser[]>([])
   const [count, setCount] = useState(0)
+  const [inviteCode, setInviteCode] = useState('')
   const [busy, setBusy] = useState(false)
   const [refreshing, setRefreshing] = useState(false)
   const [error, setError] = useState('')
@@ -38,6 +41,9 @@ export function AdminScreen({ theme, onToggleTheme }: Props) {
   const [resetPassword, setResetPassword] = useState('')
   const [resetBusy, setResetBusy] = useState(false)
   const [resetError, setResetError] = useState('')
+  const [wipeOpen, setWipeOpen] = useState(false)
+  const [wipeBusy, setWipeBusy] = useState(false)
+  const [wipeError, setWipeError] = useState('')
 
   const showToast = useCallback((text: string) => {
     setMessage(text)
@@ -51,6 +57,7 @@ export function AdminScreen({ theme, onToggleTheme }: Props) {
       const result = await adminApi.users()
       setUsers(result.users)
       setCount(result.count)
+      setInviteCode(result.inviteCode ?? '')
     } catch (reason) {
       const text = reason instanceof Error ? reason.message : '用户列表加载失败'
       setError(text)
@@ -131,6 +138,27 @@ export function AdminScreen({ theme, onToggleTheme }: Props) {
       setResetError(reason instanceof Error ? reason.message : '重置密码失败，请稍后重试')
     } finally {
       setResetBusy(false)
+    }
+  }
+
+  function openWipe() {
+    setWipeError('')
+    setWipeOpen(true)
+  }
+
+  async function submitWipe() {
+    if (wipeBusy) return
+    setWipeBusy(true)
+    setWipeError('')
+    try {
+      const result = await adminApi.resetAllData(INVITE_CODE)
+      setWipeOpen(false)
+      await loadUsers(true)
+      showToast(`已清空全部数据（用户 ${result.usersCount} · 房间 ${result.roomsCount}）`)
+    } catch (reason) {
+      setWipeError(reason instanceof Error ? reason.message : '清空数据失败，请稍后重试')
+    } finally {
+      setWipeBusy(false)
     }
   }
 
@@ -225,6 +253,14 @@ export function AdminScreen({ theme, onToggleTheme }: Props) {
             </div>
           )}
 
+          <section className="glass-island admin-invite-card" aria-label="注册邀请码">
+            <span className="admin-invite-pill">邀请码 · <b>{inviteCode || INVITE_CODE}</b></span>
+            <button type="button" className="admin-danger-outline" onClick={openWipe} disabled={wipeBusy}>
+              <Trash2 />
+              清空全部数据
+            </button>
+          </section>
+
           {refreshing && users.length === 0 ? (
             <div className="glass-island admin-empty"><RefreshCw className="spinning" /><span>正在载入用户…</span></div>
           ) : !error && users.length === 0 ? (
@@ -290,6 +326,26 @@ export function AdminScreen({ theme, onToggleTheme }: Props) {
             </button>
             <button type="button" className="secondary-capsule" onClick={() => setResetTarget(null)}>取消</button>
           </form>
+        </div>
+      )}
+
+      {wipeOpen && (
+        <div className="sheet-scrim" role="presentation" onClick={() => !wipeBusy && setWipeOpen(false)}>
+          <div className="bottom-sheet" role="alertdialog" aria-modal="true" aria-labelledby="wipe-title" onClick={event => event.stopPropagation()}>
+            <div className="sheet-grabber" />
+            <header className="sheet-head">
+              <h2 id="wipe-title">清空全部数据</h2>
+              <button type="button" className="glass-circle" aria-label="关闭" disabled={wipeBusy} onClick={() => setWipeOpen(false)}><X /></button>
+            </header>
+            <p className="admin-wipe-note">
+              将清空所有注册用户、房间、对局与流水记录（不可恢复），大厅恢复为空白，注册邀请码将保持为 <code>{INVITE_CODE}</code>。
+            </p>
+            {wipeError && <div className="form-error" role="alert">{wipeError}</div>}
+            <button type="button" className="danger-capsule" disabled={wipeBusy} onClick={() => void submitWipe()}>
+              {wipeBusy ? '正在清空…' : '确认清空全部数据'}
+            </button>
+            <button type="button" className="secondary-capsule" disabled={wipeBusy} onClick={() => setWipeOpen(false)}>取消</button>
+          </div>
         </div>
       )}
 

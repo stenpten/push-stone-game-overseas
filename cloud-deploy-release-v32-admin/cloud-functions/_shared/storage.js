@@ -95,6 +95,11 @@ export async function deleteSession(store, tokenHash) {
   await store.delete(`sessions/${tokenHash}.json`);
 }
 
+export async function clearPlayerSessions(store) {
+  const listing = await store.list({ prefix: 'sessions/', consistency: 'strong' });
+  await Promise.all(listing.blobs.map((blob) => store.delete(blob.key)));
+}
+
 export async function createAdminSession(store, tokenHash, expiresAt) {
   const key = `admin-sessions/${tokenHash}.json`;
   const session = { role: 'admin', expiresAt, createdAt: Date.now() };

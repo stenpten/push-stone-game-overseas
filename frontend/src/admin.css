@@ -176,6 +176,64 @@
   color: var(--text-1);
 }
 
+/* ── 注册邀请码与危险操作 ── */
+.player-ui .admin-invite-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+}
+.player-ui .admin-invite-pill {
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 14px;
+  border-radius: 999px;
+  background: var(--fill);
+  border: .5px solid var(--fill-border);
+  color: var(--text-2);
+  font: 500 14px/1 var(--font-ui);
+  white-space: nowrap;
+}
+.player-ui .admin-invite-pill b {
+  color: var(--text-1);
+  font: 600 15px/1 ui-monospace, SFMono-Regular, Consolas, monospace;
+}
+.player-ui .admin-danger-outline {
+  flex: 0 0 auto;
+  min-height: 38px;
+  padding: 0 16px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border-radius: 999px;
+  border: .5px solid color-mix(in srgb, var(--danger) 45%, transparent);
+  background: color-mix(in srgb, var(--danger) 10%, transparent);
+  -webkit-backdrop-filter: blur(30px) saturate(180%);
+  backdrop-filter: blur(30px) saturate(180%);
+  box-shadow: inset 0 .5px 0 0 var(--glass-highlight);
+  color: var(--danger);
+  font: 600 14px/1 var(--font-ui);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: transform 120ms var(--ease-glass), opacity 200ms var(--ease-glass);
+}
+.player-ui .admin-danger-outline svg { width: 15px; height: 15px; }
+.player-ui .admin-danger-outline:active:not(:disabled) { transform: scale(.97); }
+.player-ui .admin-danger-outline:disabled { opacity: .5; cursor: default; }
+.player-ui .admin-wipe-note {
+  margin: -4px 4px 0;
+  color: var(--text-2);
+  font-size: 15px;
+  line-height: 1.5;
+}
+.player-ui .admin-wipe-note code {
+  color: var(--text-1);
+  font: 600 15px/1.5 ui-monospace, SFMono-Regular, Consolas, monospace;
+}
+
 /* ── 房间调试 ── */
 .player-ui .admin-room-list { display: grid; gap: 12px; }
 .player-ui .admin-room-item {
@@ -335,6 +393,8 @@
 }
 
 @media (max-width: 640px) {
+  .player-ui .admin-invite-card { flex-wrap: wrap; }
+  .player-ui .admin-danger-outline { width: 100%; justify-content: center; }
   .player-ui .admin-user-card {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     gap: 12px;

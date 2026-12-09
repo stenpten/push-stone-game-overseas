@@ -98,6 +98,7 @@ export interface AdminUser {
 export interface AdminUsersResponse {
   users: AdminUser[]
   count: number
+  inviteCode?: string
 }
 
 export interface AdminRoomListItem {

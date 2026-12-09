@@ -1,10 +1,27 @@
 const hands = () => ({ chu: [], tian: [], mo: [], banker: [] });
 
+export function createBlankState(inviteCode = '520saima') {
+  return {
+    schemaVersion: 2,
+    nextRoomId: 1,
+    nextGameId: 1,
+    inviteCode,
+    nextUserId: 1,
+    users: [],
+    rooms: {},
+    game: null,
+    activity: [],
+    ledger: [],
+    ledgerSummary: {},
+    processedRequests: {},
+  };
+}
+
 export const seed = {
   schemaVersion: 2,
   nextRoomId: 2,
   nextGameId: 2,
-  inviteCode: 'PS-LOCAL-DEV',
+  inviteCode: '520saima',
   nextUserId: 1,
   users: [],
   rooms: {

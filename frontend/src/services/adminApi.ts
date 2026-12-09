@@ -57,13 +57,18 @@ export const adminApi = {
   }),
   users: async () => {
     const response = await adminRequest<AdminUsersResponse & { total?: number }>('/admin/users', {}, readAdminToken())
-    return { users: response.users, count: response.count ?? response.total ?? response.users.length }
+    return { users: response.users, count: response.count ?? response.total ?? response.users.length, inviteCode: response.inviteCode }
   },
   rooms: () => adminRequest<AdminRoomsResponse>('/admin/rooms', {}, readAdminToken()),
   room: (roomId: string, audit = false) => adminRequest<AdminRoomDetailResponse>(`/admin/rooms/${encodeURIComponent(roomId)}${audit ? '' : '?audit=0'}`, {}, readAdminToken()),
   resetUserPassword: (userId: string, password: string) => adminRequest<void>(
     `/admin/users/${encodeURIComponent(userId)}/password`,
     { method: 'POST', body: JSON.stringify({ password }) },
+    readAdminToken(),
+  ),
+  resetAllData: (inviteCode?: string) => adminRequest<{ ok: boolean; inviteCode: string; usersCount: number; roomsCount: number }>(
+    '/admin/reset',
+    { method: 'POST', body: JSON.stringify(inviteCode ? { inviteCode } : {}) },
     readAdminToken(),
   ),
   logout: () => adminRequest<void>('/admin/logout', { method: 'POST' }, readAdminToken()),

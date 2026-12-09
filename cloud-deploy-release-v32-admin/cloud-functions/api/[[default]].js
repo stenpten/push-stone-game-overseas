@@ -8,9 +8,11 @@ import {
 } from '../_shared/admin.js';
 import { publicAdminRoomDetail, publicAdminRooms } from '../_shared/adminRooms.js';
 import { applyActionOnce, createRoom, ensureRooms, joinGame, listRooms, refreshPresence, runDueTimeouts, toClientState } from '../_shared/engine.js';
+import { createBlankState } from '../_shared/seed.js';
 import {
-  createAdminSession, createSession, dataStore, deleteAdminLoginAttempt, deleteAdminSession, deleteSession, mutateState,
-  NO_COMMIT, readAdminLoginAttempt, readAdminSession, readLatestState, readSession, writeAdminAuditLog, writeAdminLoginAttempt,
+  clearPlayerSessions, createAdminSession, createSession, dataStore, deleteAdminLoginAttempt, deleteAdminSession, deleteSession,
+  mutateState, NO_COMMIT, readAdminLoginAttempt, readAdminSession, readLatestState, readSession,
+  writeAdminAuditLog, writeAdminLoginAttempt,
 } from '../_shared/storage.js';
 
 const MAX_USERS = 20;
@@ -25,6 +27,7 @@ export async function onRequest({ request }) {
     if (request.method === 'GET' && path === '/health') return json({ ok: true, storage: 'edgeone-blob' });
     if (request.method === 'POST' && path === '/admin/login') return await adminLogin(request);
     if (request.method === 'GET' && path === '/admin/users') return await adminUsers(request);
+    if (request.method === 'POST' && path === '/admin/reset') return await adminReset(request);
     if (request.method === 'GET' && path === '/admin/rooms') return await adminRooms(request);
     if (request.method === 'GET' && path.startsWith('/admin/rooms/')) return await adminRoomDetail(request, path);
     if (request.method === 'POST' && path.startsWith('/admin/users/') && path.endsWith('/password')) {
@@ -78,7 +81,7 @@ async function adminUsers(request) {
   const { store } = await authenticateAdmin(request);
   const { state } = await readLatestState(store);
   const users = publicAdminUsers(state.users);
-  return json({ users, total: users.length });
+  return json({ users, total: users.length, inviteCode: process.env.INVITE_CODE?.trim() || state.inviteCode });
 }
 
 async function adminRooms(request) {
@@ -134,6 +137,23 @@ async function adminResetUserPassword(request, path) {
   return json({ ok: true, user: publicAdminUsers([user])[0] });
 }
 
+async function adminReset(request) {
+  const { store } = await authenticateAdmin(request);
+  const input = await bodyJSON(request, 64 * 1024, true);
+  const nextInviteCode = input?.inviteCode?.trim() || process.env.INVITE_CODE?.trim() || '520saima';
+  await mutateState((state) => {
+    Object.keys(state).forEach((key) => delete state[key]);
+    Object.assign(state, createBlankState(nextInviteCode));
+  }, store);
+  await clearPlayerSessions(store);
+  await writeAdminAuditLog(store, {
+    action: 'data_reset',
+    createdAt: Date.now(),
+    metadata: { inviteCode: nextInviteCode },
+  });
+  return json({ ok: true, inviteCode: nextInviteCode, usersCount: 0, roomsCount: 0 });
+}
+
 async function adminLogout(request) {
   const token = requestAdminToken(request);
   if (token) await deleteAdminSession(dataStore(), adminTokenHash(token));
@@ -181,7 +201,8 @@ async function register(request) {
   const credentials = validateCredentials(await bodyJSON(request), true);
   const store = dataStore();
   const { result: user } = await mutateState((state) => {
-    if (!safeEqualText(credentials.inviteCode, state.inviteCode)) throw new HttpError(403, '初始码无效');
+    const expectedInviteCode = process.env.INVITE_CODE?.trim() || state.inviteCode;
+    if (!safeEqualText(credentials.inviteCode, expectedInviteCode)) throw new HttpError(403, '初始码无效');
     if (state.users.length >= MAX_USERS) throw new HttpError(400, `账号人数已达上限（${MAX_USERS} 人）`);
     if (state.users.some((candidate) => candidate.username.toLocaleLowerCase() === credentials.username.toLocaleLowerCase())) {
       throw new HttpError(409, '账号名称已存在');
@@ -307,7 +328,7 @@ function requiredUser(state, userId) {
   return user;
 }
 
-async function bodyJSON(request, limitBytes = 64 * 1024) {
+async function bodyJSON(request, limitBytes = 64 * 1024, optional = false) {
   const contentLengthHeader = request.headers.get('content-length');
   const contentLength = contentLengthHeader === null ? 0 : Number(contentLengthHeader);
   if (!Number.isFinite(contentLength) || contentLength < 0 || contentLength > limitBytes) throw new HttpError(413, '请求体过大');
@@ -318,6 +339,7 @@ async function bodyJSON(request, limitBytes = 64 * 1024) {
     throw new HttpError(400, '请求体必须是 JSON');
   }
   if (Buffer.byteLength(text, 'utf8') > limitBytes) throw new HttpError(413, '请求体过大');
+  if (optional && text.trim() === '') return null;
   try {
     return JSON.parse(text);
   } catch {

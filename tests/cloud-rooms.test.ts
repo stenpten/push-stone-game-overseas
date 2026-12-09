@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import { applyAction, applyActionOnce, createRoom, joinGame, listRooms, participantStats, pruneRoundHistory, toClientState } from '../cloud-deploy-release-v32-admin/cloud-functions/_shared/engine.js';
 import { buildHand, compareGateToBanker } from '../cloud-deploy-release-v32-admin/cloud-functions/_shared/rules.js';
-import { seed } from '../cloud-deploy-release-v32-admin/cloud-functions/_shared/seed.js';
+import { seed, createBlankState } from '../cloud-deploy-release-v32-admin/cloud-functions/_shared/seed.js';
 
 function user(id: number) {
   return { id, username: `用户${id}`, balance: 1000, password_hash: 'test', created_at: '' };
@@ -17,6 +17,15 @@ function root() {
 }
 
 describe('云端多房间旁观权限与累计统计', () => {
+  it('空白初始态为 0 用户、0 房间且大厅列表为空', () => {
+    const state = createBlankState('520saima');
+    assert.equal(state.inviteCode, '520saima');
+    assert.equal(state.users.length, 0);
+    assert.equal(Object.keys(state.rooms).length, 0);
+    assert.equal(state.ledger.length, 0);
+    assert.deepEqual(listRooms(state, 1), []);
+  });
+
   it('默认房间使用推大十用户可见名称且保留内部 room id', () => {
     assert.equal(seed.rooms['friends-table'].name, '推大十好友局');
     assert.equal(seed.game.roomId, 'friends-table');
