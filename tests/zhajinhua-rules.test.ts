@@ -76,11 +76,13 @@ for (const [target, rules] of [['本地', local], ['云端', cloud]] as const) {
       assert.deepEqual(rules.splitPot(Number.MAX_SAFE_INTEGER, 2), [4503599627370496, 4503599627370495]);
     });
 
-    it('闷跟 1×、明跟 2×、闷开 1×、明开 4×，加注更新基准并校验整数及上限', () => {
+    it('闷跟 1×、明跟 2×、闷开 2×、明开 4×，加注更新基准并校验整数及上限', () => {
       assert.equal(rules.callCost(7, false), 7);
       assert.equal(rules.callCost(7, true), 14);
-      assert.equal(rules.compareCost(7, false), 7);
+      assert.equal(rules.compareCost(7, false), 14);
       assert.equal(rules.compareCost(7, true), 28);
+      assert.equal(rules.compareCost(2, false), 4);
+      assert.equal(rules.compareCost(2, true), 8);
       assert.equal(rules.raisedUnit(17, 7, true, 17), 9);
       assert.equal(rules.raisedUnit(8, 7, false, 17), 8);
       assert.equal(rules.raisedUnit(9, 7, false, 17), null);

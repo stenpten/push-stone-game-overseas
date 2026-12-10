@@ -102,6 +102,18 @@ export async function clearPlayerSessions(store) {
   await Promise.all(listing.blobs.map((blob) => store.delete(blob.key)));
 }
 
+export async function clearUserSessions(store, userId) {
+  const listing = await store.list({ prefix: 'sessions/', consistency: 'strong' });
+  const target = String(userId);
+  const sessions = await Promise.all(listing.blobs.map(async (blob) => ({
+    key: blob.key,
+    session: await store.get(blob.key, { type: 'json', consistency: 'strong' }),
+  })));
+  await Promise.all(sessions
+    .filter(({ session }) => session && String(session.userId) === target)
+    .map(({ key }) => store.delete(key)));
+}
+
 export async function createAdminSession(store, tokenHash, expiresAt) {
   const key = `admin-sessions/${tokenHash}.json`;
   const session = { role: 'admin', expiresAt, createdAt: Date.now() };

@@ -66,7 +66,7 @@ export function callCost(currentUnit: number, hasLooked: boolean) {
 }
 
 export function compareCost(currentUnit: number, hasLooked: boolean) {
-  return currentUnit * (hasLooked ? 4 : 1);
+  return currentUnit * (hasLooked ? 4 : 2);
 }
 
 export function raisedUnit(amount: unknown, currentUnit: number, hasLooked: boolean, maxSingleBet: number | null) {

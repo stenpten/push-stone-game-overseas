@@ -234,6 +234,37 @@
   font: 600 15px/1.5 ui-monospace, SFMono-Regular, Consolas, monospace;
 }
 
+.player-ui .admin-invite-edit {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.player-ui .admin-invite-edit .field { flex: 1 1 200px; min-width: 0; }
+.player-ui .admin-invite-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.player-ui .admin-invite-edit .form-error { flex: 1 1 100%; }
+.player-ui .admin-user-action {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  justify-content: flex-end;
+}
+.player-ui .admin-delete-btn {
+  width: auto;
+  min-height: 40px;
+  padding: 0 16px;
+  border-radius: 999px;
+  border: .5px solid color-mix(in srgb, var(--danger) 45%, transparent);
+  background: color-mix(in srgb, var(--danger) 10%, transparent);
+  color: var(--danger);
+  font: 600 15px/1 var(--font-ui);
+  cursor: pointer;
+}
+.player-ui .admin-delete-btn svg { width: 16px; height: 16px; }
+
 /* ── 房间调试 ── */
 .player-ui .admin-game-filters {
   display: flex;

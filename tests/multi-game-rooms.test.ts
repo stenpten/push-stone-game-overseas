@@ -521,3 +521,162 @@ describe('海外管理后台路由', () => {
     await api.call(token, '/admin/users', undefined, 401);
   });
 });
+
+describe('管理后台收尾：邀请码、删房与删用户', () => {
+  const stateOf = (values: Map<string, unknown>) => {
+    const key = [...values.keys()].filter(key => /^state\/\d{12}\.json$/.test(key)).sort().at(-1)!;
+    return values.get(key) as any;
+  };
+  const adminAudits = (values: Map<string, unknown>) =>
+    [...values.entries()].filter(([key]) => key.startsWith('admin-audit/')).map(([, entry]) => entry as any);
+  const send = async (target: Awaited<ReturnType<typeof startCloud>>, token: string, method: string, path: string) => {
+    const response = await target.request(path, { method, headers: { Authorization: `Bearer ${token}` } });
+    return { status: response.status, body: await response.json() as any };
+  };
+
+  it('管理员修改邀请码：旧码失效、新码生效，非法码返回 400', async t => {
+    const target = await startCloud(t);
+    const api = client(target);
+    const oldCode = 'legacy-env-invite';
+    const newCode = 'fresh-admin-invite';
+    process.env.INVITE_CODE = oldCode;
+    const initial = stateOf(target.values);
+    initial.inviteCode = ''; // 让旧码真正来自 process.env.INVITE_CODE
+    initial.users = initial.users.slice(0, 1); // 留出注册名额
+
+    const oldSignup = await api.call(null, '/auth/register', {
+      name: '旧码玩家', password: 'fixture-pass-123', inviteCode: oldCode,
+    }, 201);
+    assert.equal(oldSignup.user.name, '旧码玩家');
+    const { token } = await api.call(null, '/admin/login', { username: 'fixture-admin', password: adminPassword });
+    assert.equal((await api.call(token, '/admin/users')).inviteCode, oldCode);
+
+    await api.call(token, '/admin/invite-code', { inviteCode: '' }, 400);
+    await api.call(token, '/admin/invite-code', { inviteCode: 'line1\nline2' }, 400);
+    const updated = await api.call(token, '/admin/invite-code', { inviteCode: newCode });
+    assert.equal(updated.inviteCode, newCode);
+    assert.equal((await api.call(token, '/admin/users')).inviteCode, newCode);
+
+    await api.call(null, '/auth/register', {
+      name: '旧码重试', password: 'fixture-pass-123', inviteCode: oldCode,
+    }, 403);
+    const fresh = await api.call(null, '/auth/register', {
+      name: '新码玩家', password: 'fixture-pass-123', inviteCode: newCode,
+    }, 201);
+    assert.equal(fresh.user.name, '新码玩家');
+
+    assert.ok(adminAudits(target.values).some(entry =>
+      entry.action === 'invite_code_updated' && entry.metadata.length === newCode.length));
+  });
+
+  it('管理员删除指定对局：目标消失、其他房间零改动、审计写入', async t => {
+    const target = await startCloud(t);
+    const api = client(target);
+    const { token } = await api.call(null, '/admin/login', { username: 'fixture-admin', password: adminPassword });
+    const keep = (await api.create('push_stone')).room.id;
+    const viaDelete = (await api.create('zhajinhua')).room.id;
+    const viaPost = (await api.create('niuniu')).room.id;
+    await api.join(4, viaDelete);
+    await api.join(5, viaPost);
+    const keepBefore = structuredClone(stateOf(target.values).rooms[keep]);
+    const postBefore = structuredClone(stateOf(target.values).rooms[viaPost]);
+    const ids = async () => (await api.call(token, '/admin/rooms')).rooms.map((room: any) => room.roomId).sort();
+    assert.deepEqual(await ids(), [keep, viaDelete, viaPost].sort());
+
+    const first = await send(target, token, 'DELETE', `/admin/rooms/${viaDelete}`);
+    assert.equal(first.status, 200);
+    assert.equal(first.body.roomId, viaDelete);
+    await api.call(token, `/admin/rooms/${viaDelete}`, undefined, 404);
+    assert.deepEqual(await ids(), [keep, viaPost].sort());
+    assert.deepEqual(stateOf(target.values).rooms[keep], keepBefore);
+    assert.deepEqual(stateOf(target.values).rooms[viaPost], postBefore);
+
+    const second = await api.call(token, `/admin/rooms/${viaPost}/delete`, {}, 200);
+    assert.equal(second.roomId, viaPost);
+    await api.call(token, `/admin/rooms/${viaPost}`, undefined, 404);
+    assert.deepEqual(await ids(), [keep]);
+    assert.equal((await api.call(token, `/admin/rooms/${keep}`)).room.roomId, keep);
+    assert.deepEqual(stateOf(target.values).rooms[keep], keepBefore);
+
+    const audits = adminAudits(target.values);
+    assert.equal(audits.filter(entry => entry.action === 'room_deleted' && entry.roomId === viaDelete).length, 1);
+    assert.equal(audits.filter(entry => entry.action === 'room_deleted' && entry.roomId === viaPost).length, 1);
+  });
+
+  it('管理员清除单个用户：会话即时失效、无关牛牛计时不受影响', async t => {
+    const target = await startCloud(t);
+    const api = client(target);
+    const { token: admin } = await api.call(null, '/admin/login', { username: 'fixture-admin', password: adminPassword });
+    await api.call(admin, '/admin/reset', {});
+    const names = ['测试甲', '测试乙', '测试丙', '测试丁', '测试戊'];
+    const tokens: Record<string, string> = {};
+    const ids: Record<string, string> = {};
+    for (const name of names) {
+      const created = await api.call(null, '/auth/register', {
+        name, password: 'fixture-pass-123', inviteCode: '520saima',
+      }, 201);
+      ids[name] = created.user.id;
+      tokens[name] = (await api.call(null, '/auth/login', { name, password: 'fixture-pass-123' })).token;
+    }
+    const createAs = async (name: string, gameType: GameType) =>
+      (await api.call(tokens[name], '/rooms', {
+        gameType, config: configs[gameType], name: `${gameType}-${name}`,
+      }, 201)).room.id as string;
+    const join = (name: string, roomId: string) =>
+      api.call(tokens[name], '/game/join', { roomId, role: 'player' });
+    const ready = (name: string, roomId: string, requestId: string) =>
+      api.call(tokens[name], '/game/action', { roomId, type: 'PLAYER_READY', payload: { ready: true }, requestId });
+
+    const involved = await createAs('测试甲', 'zhajinhua'); // 测试丙参与，测试甲存活
+    await join('测试丙', involved);
+    const nnDing = await createAs('测试乙', 'niuniu'); // 测试丁参与，测试乙存活
+    await api.call(tokens['测试丁'], '/game/join', { roomId: nnDing, role: 'player' });
+    await ready('测试乙', nnDing, 'ready-yi-ding');
+    await api.call(tokens['测试丁'], '/game/action', {
+      roomId: nnDing, type: 'PLAYER_READY', payload: { ready: true }, requestId: 'ready-ding',
+    });
+    const nnWu = await createAs('测试戊', 'niuniu'); // 测试丁未参与，仍在进行中
+    await api.call(tokens['测试乙'], '/game/join', { roomId: nnWu, role: 'player' });
+    await ready('测试戊', nnWu, 'ready-wu');
+    await api.call(tokens['测试乙'], '/game/action', {
+      roomId: nnWu, type: 'PLAYER_READY', payload: { ready: true }, requestId: 'ready-yi-wu',
+    });
+    const deadline = (roomId: string) => stateOf(target.values).rooms[roomId].phaseDeadline as number | undefined;
+    assert.equal((await api.call(admin, `/admin/rooms/${nnDing}`)).room.phase, 'grab_banker');
+    assert.equal((await api.call(admin, `/admin/rooms/${nnWu}`)).room.phase, 'grab_banker');
+    const dingDeadlineBefore = deadline(nnDing)!;
+    const wuDeadlineBefore = deadline(nnWu)!;
+    assert.ok(dingDeadlineBefore > Date.now());
+    assert.ok(wuDeadlineBefore > Date.now());
+
+    // DELETE /admin/users/:userId —— 删除未参与牛牛房的测试丙
+    const removed = await send(target, admin, 'DELETE', `/admin/users/${ids['测试丙']}`);
+    assert.equal(removed.status, 200);
+    assert.equal(removed.body.userId, ids['测试丙']);
+    assert.equal((await api.call(admin, '/admin/users')).users.some((user: any) => user.id === ids['测试丙']), false);
+    await api.call(tokens['测试丙'], '/auth/me', undefined, 401);
+    await api.call(null, '/auth/login', { name: '测试丙', password: 'fixture-pass-123' }, 401);
+    assert.equal((await api.call(admin, `/admin/rooms/${involved}`)).room.roomId, involved);
+    assert.equal((await api.call(tokens['测试甲'], `/game/state?roomId=${involved}`)).state.roomId, involved);
+    assert.equal(deadline(nnDing), dingDeadlineBefore);
+    assert.equal(deadline(nnWu), wuDeadlineBefore);
+    assert.equal(adminAudits(target.values).filter(entry =>
+      entry.action === 'user_deleted' && entry.metadata.userId === ids['测试丙']).length, 1);
+
+    // POST /admin/users/:userId/delete —— 删除在牛牛房seat 中的测试丁
+    const dingBeforeRound2 = deadline(nnDing)!;
+    const wuBeforeRound2 = deadline(nnWu)!;
+    const removed2 = await api.call(admin, `/admin/users/${ids['测试丁']}/delete`, {}, 200);
+    assert.equal(removed2.userId, ids['测试丁']);
+    assert.equal((await api.call(admin, '/admin/users')).users.some((user: any) => user.id === ids['测试丁']), false);
+    await api.call(tokens['测试丁'], '/auth/me', undefined, 401);
+    await api.call(null, '/auth/login', { name: '测试丁', password: 'fixture-pass-123' }, 401);
+    const accelerated = deadline(nnDing)!;
+    assert.ok(accelerated <= dingBeforeRound2);
+    assert.equal(deadline(nnWu), wuBeforeRound2);
+    assert.equal((await api.call(admin, `/admin/rooms/${nnDing}`)).room.roomId, nnDing);
+    assert.equal((await api.call(tokens['测试乙'], `/game/state?roomId=${nnDing}`)).state.roomId, nnDing);
+    assert.equal(adminAudits(target.values).filter(entry =>
+      entry.action === 'user_deleted' && entry.metadata.userId === ids['测试丁']).length, 1);
+  });
+});

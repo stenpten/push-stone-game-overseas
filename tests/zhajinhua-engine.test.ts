@@ -179,12 +179,16 @@ for (const target of ['本地', '云端'] as const) {
       await assert.rejects(game.play(1, 'ZJH_COMPARE', { targetId: '1' }), expectStatus(400));
       await game.play(1, 'ZJH_COMPARE', { targetId: '3' }, 'compare-free-on-retry');
       await game.play(1, 'ZJH_COMPARE', { targetId: '3' }, 'compare-free-on-retry');
-      assert.equal(game.view(1).pot, 20);
+      // 闷开按 2× 当前闷注收费：底分 2 → 闷开 4 豆。
+      assert.equal(game.view(1).actions.at(-1)?.amount, 4);
+      assert.equal(game.view(1).pot, 22);
       assert.equal(seat(game.view(4), 3).status, 'compared_out');
       hidden(game.view(4));
       hidden(game.view(5));
       await game.play(2, 'ZJH_COMPARE', { targetId: 4 });
-      assert.equal(game.view(1).pot, 28);
+      // 明开仍按 4× 当前闷注收费：底分 2 → 明开 8 豆。
+      assert.equal(game.view(1).actions.at(-1)?.amount, 8);
+      assert.equal(game.view(1).pot, 30);
       assert.equal(game.view(1).bettingRound, 3);
       await game.play(1, 'ZJH_FOLD');
       const final = game.view(4);
@@ -194,7 +198,7 @@ for (const target of ['本地', '云端'] as const) {
       faces(final, 3, 'high_card');
       faces(final, 4, 'pair');
       hidden(game.view(5));
-      assert.equal(result(final, 2).net, 14);
+      assert.equal(result(final, 2).net, 16);
       assert.equal(final.roundResults!.reduce((sum, row) => sum + row.net, 0), 0);
     });
 
@@ -283,7 +287,7 @@ for (const target of ['本地', '云端'] as const) {
       assert.deepEqual(final.bonusIds, ['1', '3', '4']);
       assert.deepEqual(final.roundResults!.map(row => row.bonusReceived), [30, 0, 30, 30]);
       assert.deepEqual(final.roundResults!.map(row => row.bonusPaid), [20, 30, 20, 20]);
-      assert.deepEqual(final.roundResults!.map(row => row.net), [4, -34, 24, 6]);
+      assert.deepEqual(final.roundResults!.map(row => row.net), [2, -34, 26, 6]);
       faces(final, 1, 'leopard');
       faces(final, 3, 'straight_flush');
       faces(final, 4, 'leopard');
@@ -302,7 +306,7 @@ for (const target of ['本地', '云端'] as const) {
       hidden(dissolved);
       assert.equal(dissolved.summary?.rounds, 1);
       assert.equal(dissolved.summary?.totalNet, 0);
-      assert.deepEqual(dissolved.summary?.entries.map(row => row.net), [24, 6, 4, -34]);
+      assert.deepEqual(dissolved.summary?.entries.map(row => row.net), [26, 6, 2, -34]);
       assert.ok(dissolved.summary?.entries.every(row => row.roundsPlayed === 1));
     });
 

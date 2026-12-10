@@ -10,7 +10,7 @@ import { publicAdminRoomDetail, publicAdminRooms } from '../_shared/adminRooms.j
 import { applyActionOnce, createRoom, ensureRooms, joinGame, listRooms, refreshPresence, runDueTimeouts, toClientState } from '../_shared/roomManager.js';
 import { createBlankState } from '../_shared/seed.js';
 import {
-  clearPlayerSessions, createAdminSession, createSession, dataStore, deleteAdminLoginAttempt, deleteAdminSession, deleteSession,
+  clearPlayerSessions, clearUserSessions, createAdminSession, createSession, dataStore, deleteAdminLoginAttempt, deleteAdminSession, deleteSession,
   mutateState, NO_COMMIT, readAdminLoginAttempt, readAdminSession, readLatestState, readSession,
   writeAdminAuditLog, writeAdminLoginAttempt,
 } from '../_shared/storage.js';
@@ -27,9 +27,16 @@ export async function onRequest({ request }) {
     if (request.method === 'GET' && path === '/health') return json({ ok: true, storage: 'edgeone-blob' });
     if (request.method === 'POST' && path === '/admin/login') return await adminLogin(request);
     if (request.method === 'GET' && path === '/admin/users') return await adminUsers(request);
+    if (request.method === 'POST' && path === '/admin/invite-code') return await adminUpdateInviteCode(request);
     if (request.method === 'POST' && path === '/admin/reset') return await adminReset(request);
     if (request.method === 'GET' && path === '/admin/rooms') return await adminRooms(request);
+    if ((request.method === 'DELETE' || request.method === 'POST') && path.startsWith('/admin/rooms/') && (request.method === 'DELETE' || path.endsWith('/delete'))) {
+      return await adminDeleteRoom(request, path);
+    }
     if (request.method === 'GET' && path.startsWith('/admin/rooms/')) return await adminRoomDetail(request, path);
+    if ((request.method === 'DELETE' || request.method === 'POST') && path.startsWith('/admin/users/') && (request.method === 'DELETE' || path.endsWith('/delete'))) {
+      return await adminDeleteUser(request, path);
+    }
     if (request.method === 'POST' && path.startsWith('/admin/users/') && path.endsWith('/password')) {
       return await adminResetUserPassword(request, path);
     }
@@ -81,7 +88,7 @@ async function adminUsers(request) {
   const { store } = await authenticateAdmin(request);
   const { state } = await readLatestState(store);
   const users = publicAdminUsers(state.users);
-  return json({ users, total: users.length, inviteCode: process.env.INVITE_CODE?.trim() || state.inviteCode });
+  return json({ users, total: users.length, inviteCode: effectiveInviteCode(state) });
 }
 
 async function adminRooms(request) {
@@ -135,6 +142,131 @@ async function adminResetUserPassword(request, path) {
     metadata: { userId: user.id },
   });
   return json({ ok: true, user: publicAdminUsers([user])[0] });
+}
+
+async function adminUpdateInviteCode(request) {
+  const { store } = await authenticateAdmin(request);
+  const input = await bodyJSON(request);
+  if (typeof input?.inviteCode !== 'string') throw new HttpError(400, '邀请码无效');
+  const inviteCode = input.inviteCode.trim();
+  if (inviteCode.length < 1 || inviteCode.length > 64 || /[\u0000-\u001F\u007F]/.test(inviteCode)) {
+    throw new HttpError(400, '邀请码需为 1 至 64 个字符且不含换行或控制字符');
+  }
+  await mutateState((state) => { state.inviteCode = inviteCode; }, store);
+  await writeAdminAuditLog(store, {
+    action: 'invite_code_updated',
+    createdAt: Date.now(),
+    metadata: { length: inviteCode.length },
+  });
+  return json({ ok: true, inviteCode });
+}
+
+async function adminDeleteRoom(request, path) {
+  const { store } = await authenticateAdmin(request);
+  const roomId = adminRoomIdFromPath(path);
+  const { result: room } = await mutateState((state) => {
+    const target = state.rooms?.[roomId];
+    if (!target) throw new HttpError(404, '房间不存在');
+    const snapshot = {
+      gameType: target.gameType ?? 'push_stone',
+      name: String(target.name ?? roomId),
+      phase: String(target.phase ?? 'waiting'),
+    };
+    delete state.rooms[roomId];
+    if (state.game?.roomId === roomId) state.game = null;
+    return snapshot;
+  }, store);
+  await writeAdminAuditLog(store, {
+    action: 'room_deleted',
+    roomId,
+    createdAt: Date.now(),
+    metadata: { gameType: room.gameType, name: room.name, phase: room.phase },
+  });
+  return json({ ok: true, roomId });
+}
+
+async function adminDeleteUser(request, path) {
+  const { store } = await authenticateAdmin(request);
+  const userId = adminUserIdFromPath(path);
+  const now = Date.now();
+  const { result: deleted } = await mutateState((state) => {
+    const index = state.users.findIndex((candidate) => String(candidate.id) === userId);
+    if (index < 0) throw new HttpError(404, '用户不存在');
+    const [user] = state.users.splice(index, 1);
+    removeUserFromRooms(state, user.id, now);
+    return { userId: String(user.id), username: user.username };
+  }, store);
+  await clearUserSessions(store, deleted.userId);
+  await writeAdminAuditLog(store, {
+    action: 'user_deleted',
+    createdAt: now,
+    metadata: { userId: deleted.userId, username: deleted.username },
+  });
+  return json({ ok: true, ...deleted });
+}
+
+/** Whether the deleted user actually has a reference in this room. */
+function roomReferencesUser(room, key, numericId) {
+  if (room.players?.[key] || room.players?.[numericId]) return true;
+  if (String(room.ownerId) === key || String(room.bankerId) === key) return true;
+  if (Array.isArray(room.waitingFor) && room.waitingFor.some((value) => String(value) === key)) return true;
+  if (Array.isArray(room.bankerCandidates) && room.bankerCandidates.some((value) => String(value) === key)) return true;
+  const round = room.lastRound;
+  if (round?.seats?.[key] || round?.seats?.[numericId]) return true;
+  if (Array.isArray(round?.bankerCandidates) && round.bankerCandidates.some((value) => String(value) === key)) return true;
+  return false;
+}
+
+/** Mark the member offline and drop their pending state without breaking ledgers or admin projections. */
+function removeUserFromRooms(state, userId, now) {
+  const key = String(userId);
+  const numericId = Number(userId);
+  const rooms = Object.values(state.rooms ?? {}).filter((room) => room && typeof room === 'object');
+  if (state.game && typeof state.game === 'object' && !rooms.includes(state.game)) rooms.push(state.game);
+  for (const room of rooms) {
+    // Never touch unrelated rooms — in particular other in-progress niuniu rooms and their timers.
+    if (!roomReferencesUser(room, key, numericId)) continue;
+    const member = room.players?.[key] ?? room.players?.[numericId];
+    const snapshotName = member?.username;
+    delete room.ready?.[key];
+    delete room.ready?.[numericId];
+    if (Array.isArray(room.waitingFor)) room.waitingFor = room.waitingFor.filter((value) => String(value) !== key);
+    if (Array.isArray(room.bankerCandidates)) room.bankerCandidates = room.bankerCandidates.filter((value) => String(value) !== key);
+    for (const bet of room.bets ?? []) {
+      if (String(bet.userId) === key && snapshotName) bet.username = snapshotName;
+    }
+
+    const round = room.gameType === 'zhajinhua' ? room.lastRound : null;
+    const seat = round?.seats?.[key] ?? round?.seats?.[numericId];
+    if (seat) {
+      // An in-flight blind hand must not keep the deleted player as the actor.
+      if (seat.status === 'active') seat.status = 'folded';
+      if (Array.isArray(round.pending)) round.pending = round.pending.filter((id) => String(id) !== key);
+      if (String(round.turnPlayerId) === key) room.phaseDeadline = now;
+    } else if (room.gameType === 'niuniu') {
+      // Only accelerate the timer when the deleted player still holds a seat in the live hand.
+      const niuniuRound = room.lastRound;
+      const niuniuSeat = niuniuRound?.seats?.[key] ?? niuniuRound?.seats?.[numericId];
+      if (niuniuSeat && room.phaseDeadline !== undefined) room.phaseDeadline = Math.min(room.phaseDeadline, now);
+    }
+
+    const remaining = Object.values(room.players ?? {}).filter((candidate) =>
+      String(candidate.userId) !== key && !candidate.left && candidate.role !== 'spectator');
+    remaining.sort((left, right) => Number(left.userId) - Number(right.userId));
+    const successor = remaining[0];
+    if (String(room.ownerId) === key) room.ownerId = successor ? successor.userId : null;
+    // Keep the banker snapshot while a betting round still holds unsettled bets.
+    const hasUnsettledBets = Array.isArray(room.bets) && room.bets.some((bet) => !bet.settled);
+    if (String(room.bankerId) === key && !hasUnsettledBets) room.bankerId = successor ? successor.userId : null;
+    if (room.selectors && typeof room.selectors === 'object') {
+      for (const [position, selector] of Object.entries(room.selectors)) {
+        if (String(selector) === key) delete room.selectors[position];
+      }
+    }
+    if (member) {
+      Object.assign(member, { left: true, connected: false, online: false, lastSeen: now, pendingSeat: false });
+    }
+  }
 }
 
 async function adminReset(request) {
@@ -201,7 +333,7 @@ async function register(request) {
   const credentials = validateCredentials(await bodyJSON(request), true);
   const store = dataStore();
   const { result: user } = await mutateState((state) => {
-    const expectedInviteCode = process.env.INVITE_CODE?.trim() || state.inviteCode;
+    const expectedInviteCode = effectiveInviteCode(state);
     if (!safeEqualText(credentials.inviteCode, expectedInviteCode)) throw new HttpError(403, '初始码无效');
     if (state.users.length >= MAX_USERS) throw new HttpError(400, `账号人数已达上限（${MAX_USERS} 人）`);
     if (state.users.some((candidate) => candidate.username.toLocaleLowerCase() === credentials.username.toLocaleLowerCase())) {
@@ -369,7 +501,8 @@ function requestRoomId(request) {
 
 function adminRoomIdFromPath(path) {
   const prefix = '/admin/rooms/';
-  const encoded = path.slice(prefix.length);
+  let encoded = path.slice(prefix.length);
+  if (encoded.endsWith('/delete')) encoded = encoded.slice(0, -'/delete'.length);
   if (!encoded || encoded.includes('/')) throw new HttpError(400, '房间 ID 无效');
   let roomId;
   try {
@@ -382,8 +515,8 @@ function adminRoomIdFromPath(path) {
 
 function adminUserIdFromPath(path) {
   const prefix = '/admin/users/';
-  const suffix = '/password';
-  const encoded = path.slice(prefix.length, path.length - suffix.length);
+  const suffix = path.endsWith('/delete') ? '/delete' : path.endsWith('/password') ? '/password' : '';
+  const encoded = suffix ? path.slice(prefix.length, path.length - suffix.length) : path.slice(prefix.length);
   if (!encoded || encoded.includes('/')) throw new HttpError(400, '用户 ID 无效');
   let userId;
   try {
@@ -409,8 +542,13 @@ function normalizePath(pathname) {
 function allowHeaders() {
   return {
     'Access-Control-Allow-Headers': 'Authorization, Content-Type',
-    'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+    'Access-Control-Allow-Methods': 'GET, POST, DELETE, OPTIONS',
   };
+}
+
+function effectiveInviteCode(state) {
+  if (typeof state?.inviteCode === 'string' && state.inviteCode.trim()) return state.inviteCode.trim();
+  return process.env.INVITE_CODE?.trim() || '520saima';
 }
 
 function json(value, status = 200, extraHeaders = {}) {

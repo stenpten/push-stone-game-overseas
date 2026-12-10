@@ -103,7 +103,7 @@ export function ZhajinhuaTable({ state, theme, connected, onToggleTheme, onLeave
   const canCompare = (state.bettingRound ?? 1) >= 2
   const compareLabel = ownSeat?.hasLooked ? '明开' : '闷开'
   const callCost = state.currentUnit * (ownSeat?.hasLooked ? 2 : 1)
-  const compareCost = state.currentUnit * (ownSeat?.hasLooked ? 4 : 1)
+  const compareCost = state.currentUnit * (ownSeat?.hasLooked ? 4 : 2)
   const { maxSingleBet } = state.config
   const raiseLimit = maxSingleBet === null ? Number.MAX_SAFE_INTEGER : ownSeat?.hasLooked ? maxSingleBet : Math.floor(maxSingleBet / 2)
   const raisedAmount = Number(raise)

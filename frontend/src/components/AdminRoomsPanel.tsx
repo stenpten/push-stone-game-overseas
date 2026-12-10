@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { ArrowLeft, ChevronRight, CircleDot, RefreshCw, UsersRound } from 'lucide-react'
+import { ArrowLeft, ChevronRight, CircleDot, RefreshCw, Trash2, UsersRound, X } from 'lucide-react'
 import { gameLabels, gameTypes } from '../lib/gameModes'
 import { AdminRequestError, adminApi } from '../services/adminApi'
 import type {
@@ -17,15 +17,19 @@ function toCard(card: AdminDebugCard) {
 
 interface Props {
   onUnauthorized: () => void
+  refreshKey?: number
 }
 
-export function AdminRoomsPanel({ onUnauthorized }: Props) {
+export function AdminRoomsPanel({ onUnauthorized, refreshKey = 0 }: Props) {
   const [rooms, setRooms] = useState<AdminRoomListItem[]>([])
   const [filter, setFilter] = useState<(typeof filters)[number]>('all')
   const [selected, setSelected] = useState<AdminRoomDetail | null>(null)
   const [syncedAt, setSyncedAt] = useState(0)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
+  const [deleteTarget, setDeleteTarget] = useState<{ roomId: string; name: string } | null>(null)
+  const [deleteBusy, setDeleteBusy] = useState(false)
+  const [deleteError, setDeleteError] = useState('')
   const roomRequestRef = useRef(0)
   const detailPending = useRef(false)
 
@@ -73,7 +77,7 @@ export function AdminRoomsPanel({ onUnauthorized }: Props) {
 
   useEffect(() => {
     void loadRooms()
-  }, [loadRooms])
+  }, [loadRooms, refreshKey])
 
   const selectedId = selected?.roomId
   useEffect(() => {
@@ -89,6 +93,33 @@ export function AdminRoomsPanel({ onUnauthorized }: Props) {
     void loadRooms()
   }
 
+  function openDelete(roomId: string, name: string) {
+    setDeleteTarget({ roomId, name })
+    setDeleteError('')
+  }
+
+  async function submitDelete() {
+    if (!deleteTarget || deleteBusy) return
+    setDeleteBusy(true)
+    setDeleteError('')
+    try {
+      await adminApi.deleteRoom(deleteTarget.roomId)
+      if (selected?.roomId === deleteTarget.roomId) {
+        roomRequestRef.current++
+        detailPending.current = false
+        setSelected(null)
+      }
+      setDeleteTarget(null)
+      await loadRooms()
+    } catch (reason) {
+      handleError(reason, '删除对局失败')
+      if (reason instanceof AdminRequestError && reason.status === 404) setDeleteTarget(null)
+      else setDeleteError(reason instanceof Error ? reason.message : '删除对局失败')
+    } finally {
+      setDeleteBusy(false)
+    }
+  }
+
   if (selected) {
     return (
       <section className="admin-content" aria-labelledby="room-debug-title">
@@ -101,6 +132,10 @@ export function AdminRoomsPanel({ onUnauthorized }: Props) {
             <span className="admin-live"><CircleDot />只读同步 · {formatTime(syncedAt)}</span>
             <button type="button" className="glass-circle" aria-label="立即同步" disabled={loading} onClick={() => void loadRoom(selected.roomId)}>
               <RefreshCw className={loading ? 'spinning' : ''} />
+            </button>
+            <button type="button" className="admin-delete-btn" onClick={() => openDelete(selected.roomId, selected.name)}>
+              <Trash2 />
+              删除对局
             </button>
           </div>
         </header>

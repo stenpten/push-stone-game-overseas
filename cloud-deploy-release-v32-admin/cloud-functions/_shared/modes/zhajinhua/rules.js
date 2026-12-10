@@ -57,7 +57,7 @@ export function callCost(currentUnit, hasLooked) {
     return currentUnit * (hasLooked ? 2 : 1);
 }
 export function compareCost(currentUnit, hasLooked) {
-    return currentUnit * (hasLooked ? 4 : 1);
+    return currentUnit * (hasLooked ? 4 : 2);
 }
 export function raisedUnit(amount, currentUnit, hasLooked, maxSingleBet) {
     const limit = maxSingleBet === null ? Number.MAX_SAFE_INTEGER : hasLooked ? maxSingleBet : Math.floor(maxSingleBet / 2);

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react'
-import { ArrowLeft, KeyRound, LogOut, RefreshCw, Trash2, UserRound, X } from 'lucide-react'
+import { ArrowLeft, KeyRound, LogOut, Pencil, RefreshCw, Trash2, UserRound, X } from 'lucide-react'
 import { AdminRequestError, adminApi } from '../services/adminApi'
 import type { AdminUser } from '../types'
 import { AdminRoomsPanel } from './AdminRoomsPanel'
@@ -44,6 +44,14 @@ export function AdminScreen({ theme, onToggleTheme }: Props) {
   const [wipeOpen, setWipeOpen] = useState(false)
   const [wipeBusy, setWipeBusy] = useState(false)
   const [wipeError, setWipeError] = useState('')
+  const [inviteEditing, setInviteEditing] = useState(false)
+  const [inviteDraft, setInviteDraft] = useState('')
+  const [inviteBusy, setInviteBusy] = useState(false)
+  const [inviteError, setInviteError] = useState('')
+  const [deleteTarget, setDeleteTarget] = useState<AdminUser | null>(null)
+  const [deleteBusy, setDeleteBusy] = useState(false)
+  const [deleteError, setDeleteError] = useState('')
+  const [roomsRefreshKey, setRoomsRefreshKey] = useState(0)
 
   const showToast = useCallback((text: string) => {
     setMessage(text)
@@ -141,6 +149,51 @@ export function AdminScreen({ theme, onToggleTheme }: Props) {
     }
   }
 
+  function openInviteEdit() {
+    setInviteDraft(inviteCode || INVITE_CODE)
+    setInviteError('')
+    setInviteEditing(true)
+  }
+
+  async function submitInvite(event: FormEvent) {
+    event.preventDefault()
+    if (inviteBusy) return
+    setInviteBusy(true)
+    setInviteError('')
+    try {
+      const result = await adminApi.updateInviteCode(inviteDraft)
+      setInviteCode(result.inviteCode)
+      setInviteEditing(false)
+      showToast(`邀请码已更新为「${result.inviteCode}」`)
+    } catch (reason) {
+      setInviteError(reason instanceof Error ? reason.message : '修改邀请码失败，请稍后重试')
+    } finally {
+      setInviteBusy(false)
+    }
+  }
+
+  function openDeleteUser(user: AdminUser) {
+    setDeleteTarget(user)
+    setDeleteError('')
+  }
+
+  async function submitDeleteUser() {
+    if (!deleteTarget || deleteBusy) return
+    setDeleteBusy(true)
+    setDeleteError('')
+    try {
+      const result = await adminApi.deleteUser(deleteTarget.id)
+      setDeleteTarget(null)
+      await loadUsers(true)
+      setRoomsRefreshKey(key => key + 1)
+      showToast(`已清除「${result.username || deleteTarget.username}」，该账号已强制下线`)
+    } catch (reason) {
+      setDeleteError(reason instanceof Error ? reason.message : '清除用户失败，请稍后重试')
+    } finally {
+      setDeleteBusy(false)
+    }
+  }
+
   function openWipe() {
     setWipeError('')
     setWipeOpen(true)
@@ -233,7 +286,7 @@ export function AdminScreen({ theme, onToggleTheme }: Props) {
       </nav>
 
       {section === 'rooms' ? (
-        <AdminRoomsPanel onUnauthorized={unauthorized} />
+        <AdminRoomsPanel onUnauthorized={unauthorized} refreshKey={roomsRefreshKey} />
       ) : (
         <section className="admin-content" aria-labelledby="users-title">
           <header className="section-head">
@@ -254,11 +307,45 @@ export function AdminScreen({ theme, onToggleTheme }: Props) {
           )}
 
           <section className="glass-island admin-invite-card" aria-label="注册邀请码">
-            <span className="admin-invite-pill">邀请码 · <b>{inviteCode || INVITE_CODE}</b></span>
-            <button type="button" className="admin-danger-outline" onClick={openWipe} disabled={wipeBusy}>
-              <Trash2 />
-              清空全部数据
-            </button>
+            {inviteEditing ? (
+              <form className="admin-invite-edit" onSubmit={submitInvite}>
+                <label className="field">
+                  <span>邀请码</span>
+                  <input
+                    autoFocus
+                    value={inviteDraft}
+                    onChange={event => setInviteDraft(event.target.value)}
+                    maxLength={64}
+                    required
+                  />
+                </label>
+                {inviteError && <div className="form-error" role="alert">{inviteError}</div>}
+                <div className="admin-invite-actions">
+                  <button type="submit" className="primary-capsule" disabled={inviteBusy}>
+                    {inviteBusy ? '正在保存…' : '保存邀请码'}
+                  </button>
+                  <button type="button" className="secondary-capsule" disabled={inviteBusy} onClick={() => setInviteEditing(false)}>取消</button>
+                  <button type="button" className="admin-danger-outline" onClick={openWipe} disabled={wipeBusy}>
+                    <Trash2 />
+                    清空全部数据
+                  </button>
+                </div>
+              </form>
+            ) : (
+              <>
+                <span className="admin-invite-pill">邀请码 · <b>{inviteCode || INVITE_CODE}</b></span>
+                <div className="admin-invite-actions">
+                  <button type="button" className="secondary-capsule" onClick={openInviteEdit}>
+                    <Pencil />
+                    修改邀请码
+                  </button>
+                  <button type="button" className="admin-danger-outline" onClick={openWipe} disabled={wipeBusy}>
+                    <Trash2 />
+                    清空全部数据
+                  </button>
+                </div>
+              </>
+            )}
           </section>
 
           {refreshing && users.length === 0 ? (
@@ -289,6 +376,10 @@ export function AdminScreen({ theme, onToggleTheme }: Props) {
                     <button type="button" className="secondary-capsule admin-reset-btn" onClick={() => openReset(user)}>
                       <KeyRound />
                       重置密码
+                    </button>
+                    <button type="button" className="admin-delete-btn" onClick={() => openDeleteUser(user)}>
+                      <Trash2 />
+                      清除用户
                     </button>
                   </div>
                 </article>
@@ -326,6 +417,26 @@ export function AdminScreen({ theme, onToggleTheme }: Props) {
             </button>
             <button type="button" className="secondary-capsule" onClick={() => setResetTarget(null)}>取消</button>
           </form>
+        </div>
+      )}
+
+      {deleteTarget && (
+        <div className="sheet-scrim" role="presentation" onClick={() => !deleteBusy && setDeleteTarget(null)}>
+          <div className="bottom-sheet" role="alertdialog" aria-modal="true" aria-labelledby="delete-user-title" onClick={event => event.stopPropagation()}>
+            <div className="sheet-grabber" />
+            <header className="sheet-head">
+              <h2 id="delete-user-title">清除用户</h2>
+              <button type="button" className="glass-circle" aria-label="关闭" disabled={deleteBusy} onClick={() => setDeleteTarget(null)}><X /></button>
+            </header>
+            <p className="admin-wipe-note">
+              确认清除用户「<b>{deleteTarget.username}</b>」（编号 {deleteTarget.id}）？清除后该账号将被移除并强制下线，所有会话立即失效，且无法再登录（不可恢复）。
+            </p>
+            {deleteError && <div className="form-error" role="alert">{deleteError}</div>}
+            <button type="button" className="danger-capsule" disabled={deleteBusy} onClick={() => void submitDeleteUser()}>
+              {deleteBusy ? '正在清除…' : '确认清除用户'}
+            </button>
+            <button type="button" className="secondary-capsule" disabled={deleteBusy} onClick={() => setDeleteTarget(null)}>取消</button>
+          </div>
         </div>
       )}
 
