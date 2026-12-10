@@ -30,14 +30,18 @@ export function FullscreenButton({ className = '' }: { className?: string }) {
 
   if (!supported) return null
 
-  function toggle() {
+  async function toggle() {
     const current = doc()
-    if (current.fullscreenElement ?? current.webkitFullscreenElement) {
-      void (current.exitFullscreen?.() ?? current.webkitExitFullscreen?.())
-      return
+    try {
+      if (current.fullscreenElement ?? current.webkitFullscreenElement) {
+        await (current.exitFullscreen ?? current.webkitExitFullscreen)?.call(current)
+        return
+      }
+      const root = document.documentElement as FullscreenElement
+      await (root.requestFullscreen ?? root.webkitRequestFullscreen)?.call(root)
+    } catch {
+      // Embedded browsers can deny fullscreen even when they expose the API.
     }
-    const root = document.documentElement as FullscreenElement
-    void (root.requestFullscreen?.() ?? root.webkitRequestFullscreen?.())
   }
 
   return (

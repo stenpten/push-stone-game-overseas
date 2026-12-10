@@ -39,6 +39,32 @@ const HIDDEN_POLL_INTERVAL = 15_000
 const MAX_BACKOFF_INTERVAL = 8_000
 const IDLE_PHASES = ['waiting_start', 'settled', 'paused', 'dissolved', 'waiting']
 let connection: Connection | null = null
+let fallbackRequestIdSequence = 0
+
+function createRequestId(): string {
+  const browserGlobal = typeof globalThis === 'undefined' ? window : globalThis
+
+  try {
+    const uuid = browserGlobal.crypto?.randomUUID?.()
+    if (uuid) return uuid
+  } catch {
+    // Some WebViews expose the method but reject calls to it.
+  }
+
+  try {
+    const bytes = browserGlobal.crypto?.getRandomValues?.(new Uint8Array(16))
+    if (bytes) {
+      bytes[6] = (bytes[6] & 0x0f) | 0x40
+      bytes[8] = (bytes[8] & 0x3f) | 0x80
+      const hex = Array.from(bytes, byte => byte.toString(16).padStart(2, '0')).join('')
+      return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`
+    }
+  } catch {
+    // Continue without Web Crypto if it is blocked or unavailable.
+  }
+
+  return `${Date.now()}-${++fallbackRequestIdSequence}-${Math.random().toString(36)}`
+}
 
 function gameStateFromResponse(response: StateResponse): GameState {
   return 'state' in response ? response.state : response
@@ -167,7 +193,7 @@ export async function sendAction(type: GameAction['type'], payload?: Record<stri
   try {
     const result = await request<ActionResponse>('/game/action', {
       method: 'POST',
-      body: JSON.stringify({ roomId: current.roomId, type, payload, requestId: crypto.randomUUID() }),
+      body: JSON.stringify({ roomId: current.roomId, type, payload, requestId: createRequestId() }),
       signal: current.controller.signal,
     })
     if (!current.active) throw new Error('牌桌连接已关闭')
