@@ -155,7 +155,7 @@ export function LobbyScreen({ user, onEnter, onRename, onLogout, toast, theme, o
     <main className="lobby-screen">
       <header className="lobby-topbar">
         <div className="lobby-title">
-          <h1>推大十</h1>
+          <h1>星空娱乐</h1>
           <small>好友大厅</small>
         </div>
         <div className="top-actions">

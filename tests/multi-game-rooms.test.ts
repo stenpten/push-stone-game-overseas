@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict';
-import { createRequire } from 'node:module';
 import { describe, it, type TestContext } from 'node:test';
 import { io as connectSocket } from '../frontend/node_modules/socket.io-client/build/esm/index.js';
 import { createSession } from '../src/auth.js';
@@ -24,10 +23,7 @@ const owner = { push_stone: 1, zhajinhua: 2, niuniu: 3 };
 const hidden = { hidden: true };
 const userPassword = 'fixture-player-pass';
 const adminPassword = 'fixture-admin-pass';
-const cloudRequire = createRequire(new URL('../cloud-deploy-release-v32-admin/package.json', import.meta.url));
-
-function mockCloudBlob(t: TestContext) {
-  const { Store } = cloudRequire('@edgeone/pages-blob');
+function mockCloudBlob() {
   const current = 'state/000000000001.json';
   const initial = createBlankState();
   const expiresAt = Date.now() + 60 * 60_000;
@@ -40,40 +36,39 @@ function mockCloudBlob(t: TestContext) {
   initial.nextUserId = 22;
   values.set(current, initial);
   // Exercise the Worker routes and storage versioning while replacing only the remote Blob operations.
-  t.mock.method(Store.prototype, 'get', async (key: string) => structuredClone(values.get(key) ?? null));
-  t.mock.method(Store.prototype, 'setJSON', async (key: string, value: unknown, { onlyIfNew = false } = {}) => {
-    if (onlyIfNew && values.has(key)) throw new Error('Precondition failed');
-    values.set(key, structuredClone(value));
-  });
-  t.mock.method(Store.prototype, 'list', async ({ prefix = '' } = {}) => ({
-    blobs: [...values.keys()].filter(key => key.startsWith(prefix)).map(key => ({ key })),
-    directories: [],
-  }));
-  t.mock.method(Store.prototype, 'delete', async (key: string) => values.delete(key));
-  return values;
+  const store = {
+    async get(key: string) { return structuredClone(values.get(key) ?? null); },
+    async setJSON(key: string, value: unknown, { onlyIfNew = false } = {}) {
+      if (onlyIfNew && values.has(key)) throw Object.assign(new Error('Precondition failed'), { code: 'PRECONDITION_FAILED' });
+      values.set(key, structuredClone(value));
+    },
+    async list({ prefix = '' } = {}) {
+      return { blobs: [...values.keys()].filter(key => key.startsWith(prefix)).map(key => ({ key })), directories: [] };
+    },
+    async delete(key: string) { values.delete(key); },
+  };
+  return { store, values };
 }
 
 async function startCloud(t: TestContext) {
   const environment = { ...process.env };
   t.after(() => {
-    for (const key of ['ADMIN_USERNAME', 'ADMIN_PASSWORD_HASH', 'PAGES_BLOB_DEPLOY_CREDENTIAL', 'PAGES_PROJECT_ID', 'INVITE_CODE']) {
+    for (const key of ['ADMIN_USERNAME', 'ADMIN_PASSWORD_HASH', 'INVITE_CODE']) {
       if (environment[key] === undefined) delete process.env[key];
       else process.env[key] = environment[key];
     }
   });
   process.env.ADMIN_USERNAME = 'fixture-admin';
   process.env.ADMIN_PASSWORD_HASH = hashPassword(adminPassword);
-  process.env.PAGES_BLOB_DEPLOY_CREDENTIAL = 'fixture-blob-token';
-  delete process.env.PAGES_PROJECT_ID;
   delete process.env.INVITE_CODE;
-  const values = mockCloudBlob(t);
+  const { store, values } = mockCloudBlob();
   const { onRequest } = await import('../cloud-deploy-release-v32-admin/cloud-functions/api/[[default]].js');
   return {
     values,
     token: (id: number) => `fixture-token-${id}`,
-    request: (path: string, options: RequestInit) => onRequest({ request: new Request(`http://worker.test/api${path}`, options) }),
+    request: (path: string, options: RequestInit) => onRequest({ request: new Request(`http://worker.test/api${path}`, options), store }),
     async rigZhajinhua(roomId: string) {
-      await mutateState(state => setJoyHands(state.rooms[roomId]));
+      await mutateState(state => setJoyHands(state.rooms[roomId]), store);
     },
   };
 }

@@ -1,13 +1,17 @@
 import { isOnline, touchPresence } from './modes/niuniu/engine.js';
 import { assignSeats } from './modes/zhajinhua/engine.js';
+import { pollPresenceNeedsRefresh } from './modes/ledgerPolling.js';
 import { HttpError } from './auth.js';
 import { getMode, normalizeRoomMetadata, roomConfig } from './modes/registry.js';
 import { activity, normalizeRefillFields, pruneRoundHistory } from './modes/pushStone/engine.js';
 export { pruneRoundHistory };
 
-export function refreshPresence(root, viewerId, now = Date.now(), roomId) {
+export function refreshPresence(root, viewerId, now = Date.now(), roomId, { polling = false } = {}) {
   const game = resolveGame(root, roomId);
-  if (game.balanceMode === 'ledger-zero') return touchPresence(game, viewerId, now);
+  if (game.balanceMode === 'ledger-zero') {
+    return (!polling || pollPresenceNeedsRefresh(game, viewerId, now)) && touchPresence(game, viewerId, now);
+  }
+  if (polling) return false;
   const viewer = game.players[viewerId];
   if (viewer && !viewer.left) {
     viewer.lastSeen = now;
@@ -105,11 +109,22 @@ export function runDueTimeouts(root, now = Date.now(), roomId) {
   return seatWaitingPlayers(game) || changed;
 }
 
+export function gameStateNeedsCommit(root, viewerId, now, roomId) {
+  const game = readGame(root, roomId);
+  requireViewer(game, viewerId);
+  return (game.balanceMode === 'ledger-zero' && pollPresenceNeedsRefresh(game, viewerId, now)) ||
+    getMode(game.gameType).needsAdvance(game, game.config, now) || waitingSeats(game).length > 0;
+}
+
 export function toClientState(root, viewerId, now = Date.now(), roomId) {
-  const game = resolveGame(root, roomId);
+  const game = readGame(root, roomId);
+  requireViewer(game, viewerId);
+  return getMode(game.gameType).toClientState(root, game, viewerId, now);
+}
+
+function requireViewer(game, viewerId) {
   const viewer = game.players[viewerId];
   if (!viewer || (viewer.left && game.status !== 'dissolved')) throw new HttpError(403, '请先进入房间');
-  return getMode(game.gameType).toClientState(root, game, viewerId, now);
 }
 
 export function applyAction(root, user, action, now = Date.now(), roomId) {
@@ -137,22 +152,22 @@ export function applyAction(root, user, action, now = Date.now(), roomId) {
   return game;
 }
 
-function seatWaitingPlayers(game) {
-  if (game.balanceMode !== 'ledger-zero' || !['waiting', 'settled'].includes(game.phase)) return false;
+function waitingSeats(game) {
+  if (game.balanceMode !== 'ledger-zero' || !['waiting', 'settled'].includes(game.phase)) return [];
   const members = activeMembers(game);
-  let available = game.maxPlayers - members.filter((member) => member.role === 'player').length;
-  let changed = false;
-  for (const member of members) {
-    if (available <= 0) break;
-    if (!member.pendingSeat) continue;
+  const available = game.maxPlayers - members.filter((member) => member.role === 'player').length;
+  return available > 0 ? members.filter((member) => member.pendingSeat).slice(0, available) : [];
+}
+
+function seatWaitingPlayers(game) {
+  const waiting = waitingSeats(game);
+  for (const member of waiting) {
     member.role = 'player';
     delete member.pendingSeat;
     delete game.ready?.[member.userId];
     game.participantBalances[member.userId] ??= 0;
-    available -= 1;
-    changed = true;
   }
-  return changed;
+  return waiting.length > 0;
 }
 
 export function applyActionOnce(root, user, action, now = Date.now(), roomId) {
@@ -200,19 +215,41 @@ function ledgerSummary(game) {
   return entries.sort((left, right) => right.net - left.net);
 }
 
+function hasRoomSchema(root) {
+  return root.schemaVersion >= 2 && root.rooms && (Object.keys(root.rooms).length || !root.game);
+}
+
+function upgradePushStoneRoom(room) {
+  if (room.balanceMode === 'room-v1') {
+    room.balanceMode = 'room-v2';
+    if (room.participantBalances) delete room.participantBalances[room.ownerId];
+  }
+  if (room.name === '朋友牌桌' || room.name === '朋友牌桌（迁移）') room.name = '推大十好友局';
+}
+
+function migrateLegacyRoom(legacy, root) {
+  legacy.roomId ||= 'friends-table';
+  legacy.name ||= '推大十好友局（迁移）';
+  legacy.ownerId ||= legacy.bankerId ?? Number(Object.keys(legacy.players ?? {})[0]);
+  legacy.bankerId ||= legacy.ownerId;
+  legacy.bankerCandidates = legacy.ownerId ? [legacy.ownerId] : [];
+  legacy.status ||= 'open';
+  legacy.createdAt ||= Date.now();
+  legacy.activity ||= root.activity ?? [];
+  legacy.gateCardsRevealed ||= {};
+  normalizeRoomMetadata(legacy);
+  normalizeMemberRoles(legacy);
+}
+
 function migrateRoot(root) {
-  if (root.schemaVersion >= 2 && root.rooms && (Object.keys(root.rooms).length || !root.game)) {
+  if (hasRoomSchema(root)) {
     for (const room of Object.values(root.rooms)) {
       normalizeMemberRoles(room);
       normalizeRoomMetadata(room);
       if (room.gameType !== 'push_stone') continue;
-      if (room.balanceMode === 'room-v1') {
-        room.balanceMode = 'room-v2';
-        if (room.participantBalances) delete room.participantBalances[room.ownerId];
-      }
+      upgradePushStoneRoom(room);
       room.gateCardsRevealed ||= {};
       normalizeRefillFields(room);
-      if (room.name === '朋友牌桌' || room.name === '朋友牌桌（迁移）') room.name = '推大十好友局';
     }
     return root;
   }
@@ -222,22 +259,50 @@ function migrateRoot(root) {
   root.nextGameId ||= Math.max(2, Number(legacy?.id ?? 1) + 1);
   root.rooms ||= {};
   if (legacy && legacy.phase !== 'dissolved' && !root.rooms[legacy.roomId ?? 'friends-table']) {
-    legacy.roomId ||= 'friends-table';
-    legacy.name ||= '推大十好友局（迁移）';
-    legacy.ownerId ||= legacy.bankerId ?? Number(Object.keys(legacy.players ?? {})[0]);
-    legacy.bankerId ||= legacy.ownerId;
-    legacy.bankerCandidates = legacy.ownerId ? [legacy.ownerId] : [];
-    legacy.status ||= 'open';
-    legacy.createdAt ||= Date.now();
-    legacy.activity ||= root.activity ?? [];
-    legacy.gateCardsRevealed ||= {};
-    normalizeRoomMetadata(legacy);
+    migrateLegacyRoom(legacy, root);
     normalizeRefillFields(legacy);
-    for (const member of Object.values(legacy.players ?? {})) member.role ||= 'player';
-    if (legacy.players?.[legacy.ownerId]) legacy.players[legacy.ownerId].role = 'player';
     root.rooms[legacy.roomId] = legacy;
   }
   return root;
+}
+
+function copyRoomMembers(game) {
+  return Object.fromEntries(Object.entries(game.players ?? {}).map(([id, member]) => [id, { ...member }]));
+}
+
+function readGame(root, roomId) {
+  const selectedId = roomId || root.game?.roomId || 'friends-table';
+  const game = Object.hasOwn(root.rooms ?? {}, selectedId) ? root.rooms[selectedId] : undefined;
+  if (!game) {
+    const legacy = root.game;
+    if (hasRoomSchema(root) || !legacy || legacy.phase === 'dissolved' || (legacy.roomId ?? 'friends-table') !== selectedId) {
+      throw new HttpError(404, '房间不存在或已解散');
+    }
+    const view = { ...legacy, players: copyRoomMembers(legacy) };
+    migrateLegacyRoom(view, root);
+    return view;
+  }
+
+  const mode = getMode(game.gameType);
+  const normalizeRoles = Object.values(game.players).some((member) => !member.role) ||
+    (game.ownerId && game.players[game.ownerId] && game.players[game.ownerId].role !== 'player');
+  const upgradePushStone = mode.balanceMode === 'room-v2' &&
+    (game.balanceMode === 'room-v1' || game.name === '朋友牌桌' || game.name === '朋友牌桌（迁移）');
+  if (!normalizeRoles && !upgradePushStone && game.gameType && game.config != null &&
+      game.maxPlayers === mode.maxPlayers && game.balanceMode) return game;
+
+  // Legacy fields only need a projection of the selected room for polling and views.
+  const view = { ...game };
+  if (normalizeRoles) {
+    view.players = copyRoomMembers(game);
+    normalizeMemberRoles(view);
+  }
+  normalizeRoomMetadata(view);
+  if (upgradePushStone) {
+    if (game.balanceMode === 'room-v1' && game.participantBalances) view.participantBalances = { ...game.participantBalances };
+    upgradePushStoneRoom(view);
+  }
+  return view;
 }
 
 function resolveGame(root, roomId) {

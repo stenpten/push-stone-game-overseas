@@ -1,8 +1,10 @@
-import { createHash, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
+import { createHash, randomBytes, scrypt, scryptSync, timingSafeEqual } from 'node:crypto';
+import { promisify } from 'node:util';
 
 export const SESSION_COOKIE = 'push_stone_session';
 export const SESSION_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
 const usernamePattern = /^[\p{Script=Han}A-Za-z0-9_-]+$/u;
+const derivePassword = promisify(scrypt);
 
 export function validateUsername(rawName) {
   if (typeof rawName !== 'string') throw new HttpError(400, '请输入账号名称');
@@ -30,16 +32,30 @@ export function hashPassword(password) {
 
 export function verifyPassword(password, stored) {
   try {
-    const [algorithm, nText, rText, pText, saltHex, hashHex] = stored.split(':');
-    if (algorithm !== 'scrypt' || !nText || !rText || !pText || !saltHex || !hashHex) return false;
-    const expected = Buffer.from(hashHex, 'hex');
-    const actual = scryptSync(password, Buffer.from(saltHex, 'hex'), expected.length, {
-      N: Number(nText), r: Number(rText), p: Number(pText), maxmem: 64 * 1024 * 1024,
-    });
-    return expected.length === actual.length && timingSafeEqual(expected, actual);
+    const { expected, salt, options } = passwordParameters(stored);
+    return timingSafeEqual(expected, scryptSync(password, salt, expected.length, options));
   } catch {
     return false;
   }
+}
+
+export async function verifyPasswordAsync(password, stored) {
+  try {
+    const { expected, salt, options } = passwordParameters(stored);
+    return timingSafeEqual(expected, await derivePassword(password, salt, expected.length, options));
+  } catch {
+    return false;
+  }
+}
+
+function passwordParameters(stored) {
+  const [algorithm, nText, rText, pText, saltHex, hashHex] = stored.split(':');
+  if (algorithm !== 'scrypt' || !nText || !rText || !pText || !/^(?:[\da-f]{2})+$/i.test(saltHex ?? '') ||
+      !/^(?:[\da-f]{2})+$/i.test(hashHex ?? '')) throw new Error('Invalid password hash');
+  return {
+    expected: Buffer.from(hashHex, 'hex'), salt: Buffer.from(saltHex, 'hex'),
+    options: { N: Number(nText), r: Number(rText), p: Number(pText), maxmem: 64 * 1024 * 1024 },
+  };
 }
 
 export function tokenHash(token) {

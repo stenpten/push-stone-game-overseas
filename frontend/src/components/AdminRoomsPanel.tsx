@@ -10,6 +10,19 @@ import { PlayingCard } from './PlayingCard'
 const positionOrder = ['banker', 'tian', 'chu', 'mo']
 const suits: Suit[] = ['spade', 'heart', 'club', 'diamond']
 const filters = ['all', ...gameTypes] as const
+const number = new Intl.NumberFormat('zh-CN')
+
+/** 后台不展示原始英文技术值，统一映射为中文。 */
+const balanceLabels: Record<string, string> = {
+  'ledger-zero': '0 豆零和',
+  'room-v1': '10,000 豆补豆',
+  'room-v2': '10,000 豆补豆',
+  'global-v1': '账号余额',
+}
+
+function balanceLabel(mode: string) {
+  return balanceLabels[mode] ?? mode
+}
 
 function toCard(card: AdminDebugCard) {
   return { id: card.id, rank: card.rank, suit: suits.includes(card.suit as Suit) ? (card.suit as Suit) : 'spade' }
@@ -123,20 +136,21 @@ export function AdminRoomsPanel({ onUnauthorized, refreshKey = 0 }: Props) {
   if (selected) {
     return (
       <section className="admin-content" aria-labelledby="room-debug-title">
-        <header className="section-head">
-          <div className="admin-head-actions">
+        <header className="glass-island admin-room-head">
+          <div className="admin-room-head-top">
             <button type="button" className="glass-circle" aria-label="返回房间列表" onClick={backToRooms}><ArrowLeft /></button>
-            <h2 id="room-debug-title">{selected.name}</h2>
-          </div>
-          <div className="admin-head-actions">
-            <span className="admin-live"><CircleDot />只读同步 · {formatTime(syncedAt)}</span>
+            <h2 id="room-debug-title" title={selected.name}>{selected.name}</h2>
             <button type="button" className="glass-circle" aria-label="立即同步" disabled={loading} onClick={() => void loadRoom(selected.roomId)}>
               <RefreshCw className={loading ? 'spinning' : ''} />
             </button>
             <button type="button" className="admin-delete-btn" onClick={() => openDelete(selected.roomId, selected.name)}>
               <Trash2 />
-              删除对局
+              删除
             </button>
+          </div>
+          <div className="admin-room-head-meta">
+            <GameBadge gameType={selected.gameType} label={selected.gameLabel} />
+            <span className="admin-live"><CircleDot />实时同步 · {formatTime(syncedAt)}</span>
           </div>
         </header>
 
@@ -148,23 +162,32 @@ export function AdminRoomsPanel({ onUnauthorized, refreshKey = 0 }: Props) {
         )}
 
         <section className="glass-island admin-room-hero">
-          <div className="admin-room-hero-copy">
-            <GameBadge gameType={selected.gameType} label={selected.gameLabel} />
+          <div className="admin-room-hero-top">
             <b>第 {selected.round} 轮 · {selected.phaseLabel}</b>
-            <code>{selected.roomId}</code>
-            <span className="admin-room-rules">{selected.configSummary.join(' · ')}</span>
+            <span className="admin-room-mode">{balanceLabel(selected.balanceMode)} · {selected.roomId}</span>
           </div>
+          <p className="admin-room-rules">{selected.configSummary.join(' · ')}</p>
           <div className="admin-metrics">
-            <Metric label="参战" value={`${selected.playerCount} / ${selected.maxPlayers}`} />
-            <Metric label="在线" value={`${selected.onlineCount} / ${selected.memberCount}`} />
-            <Metric label="账本模式" value={selected.balanceMode} />
-            {selected.gameType === 'push_stone' && <Metric label="本轮下注" value={selected.totalBet} />}
-            {selected.gameType === 'zhajinhua' && <>
-              <Metric label="底池" value={selected.zhajinhua.pot} />
-              <Metric label="基础闷注" value={selected.zhajinhua.currentUnit} />
-              <Metric label="下注轮数" value={`${selected.zhajinhua.bettingRound} / ${selected.zhajinhua.maxRounds ?? '不限'}`} />
+            <Metric label="参战人数" value={`${selected.playerCount} / ${selected.maxPlayers}`} />
+            <Metric label="在线人数" value={`${selected.onlineCount} / ${selected.memberCount}`} />
+            {selected.gameType === 'push_stone' && <>
+              <Metric label="本轮下注" value={number.format(selected.totalBet)} />
+              <Metric label="下注人数" value={selected.bettorCount} />
+              <Metric label="接注上限" value={number.format(selected.limit)} />
+              <Metric label="账本模式" value={balanceLabel(selected.balanceMode)} />
             </>}
-            {selected.gameType === 'niuniu' && <Metric label="庄家倍率" value={multiplier(selected.niuniu.bankerMultiplier)} />}
+            {selected.gameType === 'zhajinhua' && <>
+              <Metric label="当前底池" value={number.format(selected.zhajinhua.pot)} />
+              <Metric label="基础闷注" value={number.format(selected.zhajinhua.currentUnit)} />
+              <Metric label="下注轮数" value={`${selected.zhajinhua.bettingRound} / ${selected.zhajinhua.maxRounds ?? '不限'}`} />
+              <Metric label="有喜喜钱" value={selected.config.bonusAmount > 0 ? `${number.format(selected.config.bonusAmount)} 豆` : '已关闭'} />
+            </>}
+            {selected.gameType === 'niuniu' && <>
+              <Metric label="庄家倍率" value={multiplier(selected.niuniu.bankerMultiplier)} />
+              <Metric label="底分" value={number.format(selected.config.baseScore)} />
+              <Metric label="最高抢庄" value={`${selected.config.maxGrabMultiplier}×`} />
+              <Metric label="特殊牌型" value={selected.config.enableSpecialHands ? '开启' : '关闭'} />
+            </>}
           </div>
         </section>
 
@@ -183,13 +206,15 @@ export function AdminRoomsPanel({ onUnauthorized, refreshKey = 0 }: Props) {
                     {player.userId === selected.ownerId && ' · 房主'}
                     {player.ready && selected.status !== 'playing' && ' · 已准备'}
                   </small></span>
-                  <strong>{player.balance === null ? '—' : player.balance}</strong>
+                  <strong>{player.balance === null ? '—' : number.format(player.balance)}</strong>
                 </div>
               ))}
             </div>
           </section>
 
         </div>
+        {deleteTarget && <DeleteRoomSheet target={deleteTarget} busy={deleteBusy} error={deleteError}
+          onCancel={() => !deleteBusy && setDeleteTarget(null)} onConfirm={() => void submitDelete()} />}
       </section>
     )
   }
@@ -237,7 +262,7 @@ export function AdminRoomsPanel({ onUnauthorized, refreshKey = 0 }: Props) {
               </span>
               <span className="admin-room-facts"><small>第 {room.round} 轮</small><b>{room.phaseLabel}</b></span>
               <span className="admin-room-facts"><small>参战</small><b>{room.playerCount} / {room.maxPlayers}</b></span>
-              <span className="admin-room-facts"><small>账本模式</small><b>{room.balanceMode}</b></span>
+              <span className="admin-room-facts"><small>账本模式</small><b>{balanceLabel(room.balanceMode)}</b></span>
               <ChevronRight className="admin-room-chevron" />
             </button>
           ))}
@@ -250,6 +275,30 @@ export function AdminRoomsPanel({ onUnauthorized, refreshKey = 0 }: Props) {
 
 function GameBadge({ gameType, label }: { gameType: GameType; label: string }) {
   return <span className="admin-game-badge" data-game={gameType}>{label}</span>
+}
+
+function DeleteRoomSheet({ target, busy, error, onCancel, onConfirm }: {
+  target: { roomId: string; name: string }; busy: boolean; error: string; onCancel: () => void; onConfirm: () => void
+}) {
+  return (
+    <div className="sheet-scrim" role="presentation" onClick={onCancel}>
+      <div className="bottom-sheet" role="alertdialog" aria-modal="true" aria-labelledby="delete-room-title" onClick={event => event.stopPropagation()}>
+        <div className="sheet-grabber" />
+        <header className="sheet-head">
+          <h2 id="delete-room-title">删除对局</h2>
+          <button type="button" className="glass-circle" aria-label="关闭" disabled={busy} onClick={onCancel}><X /></button>
+        </header>
+        <p className="admin-wipe-note">
+          确认删除房间「<b>{target.name}</b>」（{target.roomId}）？房间、对局与流水记录将一并移除（不可恢复）。
+        </p>
+        {error && <div className="form-error" role="alert">{error}</div>}
+        <button type="button" className="danger-capsule" disabled={busy} onClick={onConfirm}>
+          {busy ? '正在删除…' : '确认删除'}
+        </button>
+        <button type="button" className="secondary-capsule" disabled={busy} onClick={onCancel}>取消</button>
+      </div>
+    </div>
+  )
 }
 
 function Cards({ cards, fifthLabel }: { cards: AdminDebugCard[]; fifthLabel?: string }) {
@@ -313,7 +362,10 @@ function ZhajinhuaDetail({ room }: { room: AdminZhajinhuaRoom }) {
   return (
     <>
       <section className="glass-island admin-block admin-block-wide">
-        <header className="admin-block-head"><h3>参战手牌与牌型</h3></header>
+        <header className="admin-block-head">
+          <h3>参战手牌与牌型</h3>
+          {!round.seats.length && <span className="admin-block-tag">待发牌</span>}
+        </header>
         {round.seats.length ? <div className="admin-hand-grid">
           {round.seats.map(seat => (
             <article className="admin-hand" key={seat.userId}>
@@ -328,7 +380,7 @@ function ZhajinhuaDetail({ room }: { room: AdminZhajinhuaRoom }) {
               </div>
             </article>
           ))}
-        </div> : <div className="admin-inline-empty">尚未发牌</div>}
+        </div> : <div className="admin-inline-empty">全员点击准备后自动发牌，此处实时透视真实手牌与喜钱</div>}
       </section>
       <section className="glass-island admin-block">
         <header className="admin-block-head"><h3>本局有喜</h3></header>
@@ -340,7 +392,7 @@ function ZhajinhuaDetail({ room }: { room: AdminZhajinhuaRoom }) {
               <SignedAmount value={entry.net} />
             </div>
           ))}
-        </div> : <div className="admin-inline-empty">{room.config.bonusAmount > 0 ? '本局喜钱待结算' : '本房有喜已关闭'}</div>}
+        </div> : <div className="admin-inline-empty">{room.config.bonusAmount > 0 ? '本局暂无喜钱，结算后在此显示' : '本房有喜已关闭'}</div>}
       </section>
     </>
   )
@@ -349,7 +401,10 @@ function ZhajinhuaDetail({ room }: { room: AdminZhajinhuaRoom }) {
 function NiuniuDetail({ room }: { room: AdminNiuniuRoom }) {
   return (
     <section className="glass-island admin-block admin-block-wide">
-      <header className="admin-block-head"><h3>参战手牌与牛型</h3></header>
+      <header className="admin-block-head">
+        <h3>参战手牌与牛型</h3>
+        {!room.niuniu.seats.length && <span className="admin-block-tag">待发牌</span>}
+      </header>
       {room.niuniu.seats.length ? <div className="admin-hand-grid">
         {room.niuniu.seats.map(seat => (
           <article className="admin-hand" key={seat.userId}>
@@ -366,7 +421,7 @@ function NiuniuDetail({ room }: { room: AdminNiuniuRoom }) {
             </div>
           </article>
         ))}
-      </div> : <div className="admin-inline-empty">尚未发牌</div>}
+      </div> : <div className="admin-inline-empty">全员点击准备后自动发牌，此处实时透视真实手牌与牛型</div>}
     </section>
   )
 }

@@ -1,13 +1,13 @@
 import {
   clearSessionCookie, createToken, hashPassword, HttpError, publicUser, requestToken, safeEqualText,
-  SESSION_MAX_AGE_MS, sessionCookie, tokenHash, validateCredentials, validateUsername, verifyPassword,
+  SESSION_MAX_AGE_MS, sessionCookie, tokenHash, validateCredentials, validateUsername, verifyPasswordAsync,
 } from '../_shared/auth.js';
 import {
   ADMIN_LOGIN_BODY_LIMIT_BYTES, ADMIN_SESSION_MAX_AGE_MS, adminTokenHash, createAdminToken,
   publicAdminUsers, requestAdminToken, validateAdminCredentials,
 } from '../_shared/admin.js';
 import { publicAdminRoomDetail, publicAdminRooms } from '../_shared/adminRooms.js';
-import { applyActionOnce, createRoom, ensureRooms, joinGame, listRooms, refreshPresence, runDueTimeouts, toClientState } from '../_shared/roomManager.js';
+import { applyActionOnce, createRoom, ensureRooms, gameStateNeedsCommit, joinGame, listRooms, refreshPresence, runDueTimeouts, toClientState } from '../_shared/roomManager.js';
 import { createBlankState } from '../_shared/seed.js';
 import {
   clearPlayerSessions, clearUserSessions, createAdminSession, createSession, dataStore, deleteAdminLoginAttempt, deleteAdminSession, deleteSession,
@@ -20,37 +20,37 @@ const INITIAL_BALANCE = 1000;
 const ADMIN_LOGIN_MAX_FAILURES = 5;
 const ADMIN_LOGIN_WINDOW_MS = 15 * 60 * 1000;
 
-export async function onRequest({ request }) {
+export async function onRequest({ request, store }) {
   if (request.method === 'OPTIONS') return new Response(null, { status: 204, headers: allowHeaders() });
   const path = normalizePath(new URL(request.url).pathname);
   try {
     if (request.method === 'GET' && path === '/health') return json({ ok: true, storage: 'edgeone-blob' });
-    if (request.method === 'POST' && path === '/admin/login') return await adminLogin(request);
-    if (request.method === 'GET' && path === '/admin/users') return await adminUsers(request);
-    if (request.method === 'POST' && path === '/admin/invite-code') return await adminUpdateInviteCode(request);
-    if (request.method === 'POST' && path === '/admin/reset') return await adminReset(request);
-    if (request.method === 'GET' && path === '/admin/rooms') return await adminRooms(request);
+    if (request.method === 'POST' && path === '/admin/login') return await adminLogin(request, store);
+    if (request.method === 'GET' && path === '/admin/users') return await adminUsers(request, store);
+    if (request.method === 'POST' && path === '/admin/invite-code') return await adminUpdateInviteCode(request, store);
+    if (request.method === 'POST' && path === '/admin/reset') return await adminReset(request, store);
+    if (request.method === 'GET' && path === '/admin/rooms') return await adminRooms(request, store);
     if ((request.method === 'DELETE' || request.method === 'POST') && path.startsWith('/admin/rooms/') && (request.method === 'DELETE' || path.endsWith('/delete'))) {
-      return await adminDeleteRoom(request, path);
+      return await adminDeleteRoom(request, path, store);
     }
-    if (request.method === 'GET' && path.startsWith('/admin/rooms/')) return await adminRoomDetail(request, path);
+    if (request.method === 'GET' && path.startsWith('/admin/rooms/')) return await adminRoomDetail(request, path, store);
     if ((request.method === 'DELETE' || request.method === 'POST') && path.startsWith('/admin/users/') && (request.method === 'DELETE' || path.endsWith('/delete'))) {
-      return await adminDeleteUser(request, path);
+      return await adminDeleteUser(request, path, store);
     }
     if (request.method === 'POST' && path.startsWith('/admin/users/') && path.endsWith('/password')) {
-      return await adminResetUserPassword(request, path);
+      return await adminResetUserPassword(request, path, store);
     }
-    if (request.method === 'POST' && path === '/admin/logout') return await adminLogout(request);
-    if (request.method === 'POST' && path === '/auth/login') return await login(request);
-    if (request.method === 'POST' && path === '/auth/register') return await register(request);
-    if (request.method === 'GET' && path === '/auth/me') return await me(request);
-    if (request.method === 'PATCH' && path === '/auth/profile') return await updateProfile(request);
-    if (request.method === 'POST' && path === '/auth/logout') return await logout(request);
-    if (request.method === 'GET' && path === '/rooms') return await roomList(request);
-    if (request.method === 'POST' && path === '/rooms') return await roomCreate(request);
-    if (request.method === 'GET' && path === '/game/state') return await gameState(request);
-    if (request.method === 'POST' && path === '/game/join') return await gameJoin(request);
-    if (request.method === 'POST' && path === '/game/action') return await gameAction(request);
+    if (request.method === 'POST' && path === '/admin/logout') return await adminLogout(request, store);
+    if (request.method === 'POST' && path === '/auth/login') return await login(request, store);
+    if (request.method === 'POST' && path === '/auth/register') return await register(request, store);
+    if (request.method === 'GET' && path === '/auth/me') return await me(request, store);
+    if (request.method === 'PATCH' && path === '/auth/profile') return await updateProfile(request, store);
+    if (request.method === 'POST' && path === '/auth/logout') return await logout(request, store);
+    if (request.method === 'GET' && path === '/rooms') return await roomList(request, store);
+    if (request.method === 'POST' && path === '/rooms') return await roomCreate(request, store);
+    if (request.method === 'GET' && path === '/game/state') return await gameState(request, store);
+    if (request.method === 'POST' && path === '/game/join') return await gameJoin(request, store);
+    if (request.method === 'POST' && path === '/game/action') return await gameAction(request, store);
     return json({ error: '接口不存在' }, 404);
   } catch (error) {
     const status = Number.isInteger(error?.status) ? error.status : 500;
@@ -60,9 +60,9 @@ export async function onRequest({ request }) {
   }
 }
 
-async function adminLogin(request) {
+async function adminLogin(request, storeOverride) {
   const input = await bodyJSON(request, ADMIN_LOGIN_BODY_LIMIT_BYTES);
-  const store = dataStore();
+  const store = dataStore(storeOverride);
   const now = Date.now();
   const identifierHash = adminLoginIdentifierHash(request);
   const previous = await readAdminLoginAttempt(store, identifierHash);
@@ -84,15 +84,15 @@ async function adminLogin(request) {
   return json({ token, expiresAt });
 }
 
-async function adminUsers(request) {
-  const { store } = await authenticateAdmin(request);
+async function adminUsers(request, storeOverride) {
+  const { store } = await authenticateAdmin(request, storeOverride);
   const { state } = await readLatestState(store);
   const users = publicAdminUsers(state.users);
   return json({ users, total: users.length, inviteCode: effectiveInviteCode(state) });
 }
 
-async function adminRooms(request) {
-  const { store } = await authenticateAdmin(request);
+async function adminRooms(request, storeOverride) {
+  const { store } = await authenticateAdmin(request, storeOverride);
   const { state, version } = await readLatestState(store);
   const rooms = publicAdminRooms(state);
   await writeAdminAuditLog(store, {
@@ -103,8 +103,8 @@ async function adminRooms(request) {
   return json({ rooms, total: rooms.length, stateVersion: version, syncedAt: Date.now() });
 }
 
-async function adminRoomDetail(request, path) {
-  const { store } = await authenticateAdmin(request);
+async function adminRoomDetail(request, path, storeOverride) {
+  const { store } = await authenticateAdmin(request, storeOverride);
   const roomId = adminRoomIdFromPath(path);
   const { state, version } = await readLatestState(store);
   const room = publicAdminRoomDetail(state, roomId);
@@ -121,8 +121,8 @@ async function adminRoomDetail(request, path) {
   return json({ room, stateVersion: version, syncedAt: viewedAt });
 }
 
-async function adminResetUserPassword(request, path) {
-  const { store } = await authenticateAdmin(request);
+async function adminResetUserPassword(request, path, storeOverride) {
+  const { store } = await authenticateAdmin(request, storeOverride);
   const userId = adminUserIdFromPath(path);
   const input = await bodyJSON(request);
   const password = input?.password;
@@ -144,8 +144,8 @@ async function adminResetUserPassword(request, path) {
   return json({ ok: true, user: publicAdminUsers([user])[0] });
 }
 
-async function adminUpdateInviteCode(request) {
-  const { store } = await authenticateAdmin(request);
+async function adminUpdateInviteCode(request, storeOverride) {
+  const { store } = await authenticateAdmin(request, storeOverride);
   const input = await bodyJSON(request);
   if (typeof input?.inviteCode !== 'string') throw new HttpError(400, '邀请码无效');
   const inviteCode = input.inviteCode.trim();
@@ -161,8 +161,8 @@ async function adminUpdateInviteCode(request) {
   return json({ ok: true, inviteCode });
 }
 
-async function adminDeleteRoom(request, path) {
-  const { store } = await authenticateAdmin(request);
+async function adminDeleteRoom(request, path, storeOverride) {
+  const { store } = await authenticateAdmin(request, storeOverride);
   const roomId = adminRoomIdFromPath(path);
   const { result: room } = await mutateState((state) => {
     const target = state.rooms?.[roomId];
@@ -185,8 +185,8 @@ async function adminDeleteRoom(request, path) {
   return json({ ok: true, roomId });
 }
 
-async function adminDeleteUser(request, path) {
-  const { store } = await authenticateAdmin(request);
+async function adminDeleteUser(request, path, storeOverride) {
+  const { store } = await authenticateAdmin(request, storeOverride);
   const userId = adminUserIdFromPath(path);
   const now = Date.now();
   const { result: deleted } = await mutateState((state) => {
@@ -269,8 +269,8 @@ function removeUserFromRooms(state, userId, now) {
   }
 }
 
-async function adminReset(request) {
-  const { store } = await authenticateAdmin(request);
+async function adminReset(request, storeOverride) {
+  const { store } = await authenticateAdmin(request, storeOverride);
   const input = await bodyJSON(request, 64 * 1024, true);
   const nextInviteCode = input?.inviteCode?.trim() || process.env.INVITE_CODE?.trim() || '520saima';
   await mutateState((state) => {
@@ -286,9 +286,9 @@ async function adminReset(request) {
   return json({ ok: true, inviteCode: nextInviteCode, usersCount: 0, roomsCount: 0 });
 }
 
-async function adminLogout(request) {
+async function adminLogout(request, storeOverride) {
   const token = requestAdminToken(request);
-  if (token) await deleteAdminSession(dataStore(), adminTokenHash(token));
+  if (token) await deleteAdminSession(dataStore(storeOverride), adminTokenHash(token));
   return json({ ok: true });
 }
 
@@ -298,10 +298,10 @@ function adminLoginIdentifierHash(request) {
   return adminTokenHash(`login:${address}`);
 }
 
-async function authenticateAdmin(request) {
+async function authenticateAdmin(request, storeOverride) {
   const token = requestAdminToken(request);
   if (!token) throw new HttpError(401, '管理员会话无效');
-  const store = dataStore();
+  const store = dataStore(storeOverride);
   const hash = adminTokenHash(token);
   const session = await readAdminSession(store, hash);
   if (session?.role !== 'admin' || !Number.isSafeInteger(session.expiresAt) || session.expiresAt <= Date.now()) {
@@ -311,16 +311,19 @@ async function authenticateAdmin(request) {
   return { store, token, session };
 }
 
-async function login(request) {
+async function login(request, storeOverride) {
   const credentials = validateCredentials(await bodyJSON(request));
-  const store = dataStore();
+  const store = dataStore(storeOverride);
   const current = await readLatestState(store);
   const user = current.state.users.find((candidate) => candidate.username.toLocaleLowerCase() === credentials.username.toLocaleLowerCase());
-  if (!user || !verifyPassword(credentials.password, user.password_hash)) throw new HttpError(401, '账号名称或密码错误');
-  if (user.password_plain !== credentials.password) {
-    await mutateState((state) => {
+  if (!user || !await verifyPasswordAsync(credentials.password, user.password_hash)) throw new HttpError(401, '账号名称或密码错误');
+  if (!user.password_plain) {
+    await mutateState(async (state) => {
       const target = state.users.find((candidate) => candidate.id === user.id);
-      if (!target) throw new HttpError(401, '账号名称或密码错误');
+      if (!target || (target.password_hash !== user.password_hash && !await verifyPasswordAsync(credentials.password, target.password_hash))) {
+        throw new HttpError(401, '账号名称或密码错误');
+      }
+      if (target.password_plain) return NO_COMMIT;
       target.password_plain = credentials.password;
     }, store, current);
   }
@@ -329,9 +332,9 @@ async function login(request) {
   return json({ token, user: publicUser(user) }, 200, { 'Set-Cookie': sessionCookie(token) });
 }
 
-async function register(request) {
+async function register(request, storeOverride) {
   const credentials = validateCredentials(await bodyJSON(request), true);
-  const store = dataStore();
+  const store = dataStore(storeOverride);
   const { result: user } = await mutateState((state) => {
     const expectedInviteCode = effectiveInviteCode(state);
     if (!safeEqualText(credentials.inviteCode, expectedInviteCode)) throw new HttpError(403, '初始码无效');
@@ -356,15 +359,15 @@ async function register(request) {
   return json({ token, user: publicUser(user) }, 201, { 'Set-Cookie': sessionCookie(token) });
 }
 
-async function me(request) {
-  const { user } = await authenticate(request);
+async function me(request, storeOverride) {
+  const { user } = await authenticate(request, storeOverride);
   return json({ user: publicUser(user) });
 }
 
-async function updateProfile(request) {
+async function updateProfile(request, storeOverride) {
   const input = await bodyJSON(request);
   const username = validateUsername(input?.name ?? input?.username);
-  const { store, user, current } = await authenticate(request);
+  const { store, user, current } = await authenticate(request, storeOverride);
   const { result: updated } = await mutateState((state) => {
     if (state.users.some((candidate) => candidate.id !== user.id && candidate.username.toLocaleLowerCase() === username.toLocaleLowerCase())) {
       throw new HttpError(409, '账号名称已存在');
@@ -380,14 +383,14 @@ async function updateProfile(request) {
   return json({ user: publicUser(updated) });
 }
 
-async function logout(request) {
+async function logout(request, storeOverride) {
   const token = requestToken(request);
-  if (token) await deleteSession(dataStore(), tokenHash(token));
+  if (token) await deleteSession(dataStore(storeOverride), tokenHash(token));
   return json({ ok: true }, 200, { 'Set-Cookie': clearSessionCookie() });
 }
 
-async function roomList(request) {
-  const { store, user, current } = await authenticate(request);
+async function roomList(request, storeOverride) {
+  const { store, user, current } = await authenticate(request, storeOverride);
   const { state } = await mutateState((next) => {
     const prior = next.schemaVersion;
     const historyPruned = ensureRooms(next);
@@ -396,29 +399,33 @@ async function roomList(request) {
   return json({ rooms: listRooms(state, user.id) });
 }
 
-async function roomCreate(request) {
+async function roomCreate(request, storeOverride) {
   const input = await bodyJSON(request);
-  const { store, user, current } = await authenticate(request);
+  const { store, user, current } = await authenticate(request, storeOverride);
   const now = Date.now();
   const { state, result: room } = await mutateState((next) => createRoom(next, requiredUser(next, user.id), input?.name, now, { gameType: input?.gameType, config: input?.config }), store, current);
   return json({ room: listRooms(state, user.id).find((candidate) => candidate.id === room.roomId), state: toClientState(state, user.id, now, room.roomId) }, 201);
 }
 
-async function gameState(request) {
-  const { store, user, current } = await authenticate(request);
+async function gameState(request, storeOverride) {
+  const { store, user, current } = await authenticate(request, storeOverride);
   const now = Date.now();
   const roomId = requestRoomId(request);
+  if (!gameStateNeedsCommit(current.state, user.id, now, roomId)) {
+    return json({ state: toClientState(current.state, user.id, now, roomId) });
+  }
   const { state } = await mutateState((next) => {
-    const presence = next.rooms?.[roomId]?.balanceMode === 'ledger-zero' && refreshPresence(next, user.id, now, roomId);
+    if (!gameStateNeedsCommit(next, user.id, now, roomId)) return NO_COMMIT;
+    const presence = refreshPresence(next, user.id, now, roomId, { polling: true });
     const advanced = runDueTimeouts(next, now, roomId);
     return presence || advanced ? undefined : NO_COMMIT;
   }, store, current);
   return json({ state: toClientState(state, user.id, now, roomId) });
 }
 
-async function gameJoin(request) {
+async function gameJoin(request, storeOverride) {
   const input = await bodyJSON(request);
-  const { store, user, current } = await authenticate(request);
+  const { store, user, current } = await authenticate(request, storeOverride);
   const now = Date.now();
   const roomId = validRoomId(input?.roomId ?? requestRoomId(request));
   const { state } = await mutateState((next) => {
@@ -431,9 +438,9 @@ async function gameJoin(request) {
   return json({ role: state.rooms[roomId].players[user.id].role, state: toClientState(state, user.id, now, roomId) });
 }
 
-async function gameAction(request) {
+async function gameAction(request, storeOverride) {
   const action = await bodyJSON(request);
-  const { store, user, current } = await authenticate(request);
+  const { store, user, current } = await authenticate(request, storeOverride);
   const now = Date.now();
   const roomId = validRoomId(action?.roomId ?? requestRoomId(request));
   const { state, result } = await mutateState((next) => {
@@ -455,19 +462,34 @@ async function gameAction(request) {
   return json({ ok: true, ...(action.type !== 'LEAVE_ROOM' ? { state: toClientState(state, user.id, now, roomId) } : {}) });
 }
 
-async function authenticate(request) {
+async function authenticate(request, storeOverride) {
   const token = requestToken(request);
   if (!token) throw new HttpError(401, '请先登录');
-  const store = dataStore();
-  const session = await readSession(store, tokenHash(token));
-  if (!session || !Number.isInteger(session.userId) || session.expiresAt <= Date.now()) {
-    if (session) await deleteSession(store, tokenHash(token));
-    throw new HttpError(401, '登录已失效，请重新登录');
-  }
-  const current = await readLatestState(store);
+  const store = dataStore(storeOverride);
+  const hash = tokenHash(token);
+  const [session, snapshot] = await Promise.all([
+    readValidSession(store, hash),
+    // A failed speculative read must not mask an invalid session's 401.
+    readLatestState(store, { readOnly: true }).then((current) => ({ current }), (error) => ({ error })),
+  ]);
+  if ('error' in snapshot) throw snapshot.error;
+  const { current } = snapshot;
   const user = current.state.users.find((candidate) => candidate.id === session.userId);
   if (!user) throw new HttpError(401, '登录已失效，请重新登录');
-  return { store, token, session, state: current.state, current, user };
+  return { store, current, user };
+}
+
+async function readValidSession(store, hash) {
+  const session = await readSession(store, hash);
+  if (session && Number.isInteger(session.userId) && Number.isSafeInteger(session.expiresAt) && session.expiresAt > Date.now()) return session;
+  if (session) {
+    try {
+      await deleteSession(store, hash);
+    } catch (error) {
+      console.error('Unable to delete invalid Blob session', error);
+    }
+  }
+  throw new HttpError(401, '登录已失效，请重新登录');
 }
 
 function requiredUser(state, userId) {

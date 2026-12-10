@@ -884,6 +884,13 @@ html:has(.player-ui[data-theme="emerald"]) { background: #061812; }
   animation: toast-in 240ms var(--ease-glass);
 }
 .player-ui .loading-screen { min-height: 100dvh; display: grid; place-items: center; background: transparent; }
+.player-ui .pwa-hint {
+  margin: 4px 0 0;
+  color: var(--text-3);
+  font-size: 12px;
+  line-height: 1.5;
+  text-align: center;
+}
 .player-ui .loading-ring {
   width: 34px;
   height: 34px;

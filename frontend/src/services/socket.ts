@@ -11,11 +11,13 @@ type GameHandlers = {
 
 type StateResponse = GameState | { state: GameState }
 type ActionResponse = { ok: boolean; state?: GameState; error?: string }
+type PollMode = 'fast' | 'active' | 'idle'
 
 type Connection = {
   active: boolean
   roomId: string
-  fastPolling: boolean
+  mode: PollMode
+  failures: number
   timer: number | null
   controller: AbortController
   pollController: AbortController | null
@@ -26,19 +28,31 @@ type Connection = {
   handlers: GameHandlers
 }
 
-const VISIBLE_POLL_INTERVAL = 3000
-const ACTIVE_MODE_POLL_INTERVAL = 1500
-const HIDDEN_POLL_INTERVAL = 15000
+/** 炸金花下注 / 抢庄牛牛抢庄·下注·亮牌：700ms。 */
+const FAST_POLL_INTERVAL = 700
+/** 推大十活跃阶段：1500ms。 */
+const ACTIVE_POLL_INTERVAL = 1500
+/** 等待准备 / 结算：2200ms。 */
+const IDLE_POLL_INTERVAL = 2200
+/** 页面切后台：15000ms。 */
+const HIDDEN_POLL_INTERVAL = 15_000
+const MAX_BACKOFF_INTERVAL = 8_000
+const IDLE_PHASES = ['waiting_start', 'settled', 'paused', 'dissolved', 'waiting']
 let connection: Connection | null = null
 
 function gameStateFromResponse(response: StateResponse): GameState {
   return 'state' in response ? response.state : response
 }
 
+function pollModeOf(state: GameState): PollMode {
+  if (state.gameType === 'zhajinhua') return state.phase === 'betting_turn' ? 'fast' : 'idle'
+  if (state.gameType === 'niuniu') return ['grab_banker', 'player_bet', 'show_cards'].includes(state.phase) ? 'fast' : 'idle'
+  return IDLE_PHASES.includes(state.phase) ? 'idle' : 'active'
+}
+
 function deliverState(current: Connection, state: GameState) {
   if (state.roomId !== current.roomId) return
-  current.fastPolling = state.gameType === 'zhajinhua' && state.phase === 'betting_turn'
-    || state.gameType === 'niuniu' && ['grab_banker', 'player_bet', 'show_cards'].includes(state.phase)
+  current.mode = pollModeOf(state)
   if (state.dissolved || state.phase === 'dissolved' ||
     (state.phase === 'settled' && state.participantStats?.length && state.players.every(player => !player.online))) {
     current.handlers.onRoomDissolved?.(state)
@@ -52,7 +66,11 @@ function setConnectionStatus(current: Connection, connected: boolean) {
 }
 
 function pollInterval(current: Connection) {
-  return document.hidden ? HIDDEN_POLL_INTERVAL : current.fastPolling ? ACTIVE_MODE_POLL_INTERVAL : VISIBLE_POLL_INTERVAL
+  if (document.hidden) return HIDDEN_POLL_INTERVAL
+  const base = current.mode === 'fast' ? FAST_POLL_INTERVAL
+    : current.mode === 'active' ? ACTIVE_POLL_INTERVAL : IDLE_POLL_INTERVAL
+  if (current.failures === 0) return base
+  return Math.min(base * 2 ** Math.min(current.failures, 3), MAX_BACKOFF_INTERVAL)
 }
 
 function schedulePoll(current: Connection, delay = pollInterval(current)) {
@@ -72,10 +90,13 @@ async function pollState(current: Connection) {
   try {
     const response = await request<StateResponse>(`/game/state?roomId=${encodeURIComponent(current.roomId)}`, { signal: controller.signal })
     if (!current.active || current.actionsInFlight > 0 || generation !== current.pollGeneration || sequence !== current.requestSequence) return
+    current.failures = 0
     setConnectionStatus(current, true)
     deliverState(current, gameStateFromResponse(response))
   } catch (reason) {
     if (!current.active || current.actionsInFlight > 0 || generation !== current.pollGeneration || sequence !== current.requestSequence || controller.signal.aborted) return
+    // 弱网时轻量退避，避免失败请求挤占带宽。
+    current.failures += 1
     setConnectionStatus(current, false)
   } finally {
     if (current.pollController === controller) {
@@ -86,13 +107,18 @@ async function pollState(current: Connection) {
   }
 }
 
-export function connectGame(_token: string, roomId: string, handlers: GameHandlers) {
+/**
+ * @param initialState 建房 / 入房接口已返回的牌桌状态。传入时直接复用，
+ *                     不再紧接着补发一次 GET /api/game/state，按正常间隔安排下一次轮询。
+ */
+export function connectGame(_token: string, roomId: string, handlers: GameHandlers, initialState?: GameState) {
   disconnectGame()
 
   const current: Connection = {
     active: true,
     roomId,
-    fastPolling: false,
+    mode: 'idle',
+    failures: 0,
     timer: null,
     controller: new AbortController(),
     pollController: null,
@@ -110,7 +136,12 @@ export function connectGame(_token: string, roomId: string, handlers: GameHandle
   }
   document.addEventListener('visibilitychange', onVisibilityChange)
 
-  schedulePoll(current, 0)
+  if (initialState && initialState.roomId === roomId) {
+    deliverState(current, initialState)
+    schedulePoll(current)
+  } else {
+    schedulePoll(current, 0)
+  }
 
   return () => {
     document.removeEventListener('visibilitychange', onVisibilityChange)
@@ -140,6 +171,7 @@ export async function sendAction(type: GameAction['type'], payload?: Record<stri
       signal: current.controller.signal,
     })
     if (!current.active) throw new Error('牌桌连接已关闭')
+    current.failures = 0
     setConnectionStatus(current, true)
     if (!result.ok) throw new Error(result.error ?? '操作未成功')
     if (result.state && actionSequence === current.requestSequence) deliverState(current, result.state)

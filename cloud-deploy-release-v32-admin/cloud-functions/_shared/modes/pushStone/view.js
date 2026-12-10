@@ -1,6 +1,6 @@
 import { compareStrength, GATES } from './rules.js';
 import { HttpError } from '../../auth.js';
-import { balanceOf, bankerNet, participantStats } from './engine.js';
+import { balanceOf, bankerNet, participantStats, refillDetails } from './engine.js';
 
 const clientGateMap = { tian: 'heaven', chu: 'exit', mo: 'end' };
 const seatMap = { tian: 'heaven', chu: 'exit', mo: 'end', banker: 'banker' };
@@ -64,6 +64,7 @@ export function toClientState(root, game, viewerId, now) {
     };
   };
   const countdown = game.phaseDeadline ? Math.max(0, Math.ceil((game.phaseDeadline - now) / 1000)) : null;
+  const { refillCount, totalPrincipal } = refillDetails(game, viewerId);
   return {
     roomId: game.roomId ?? 'friends-table', roomName: game.name ?? '推大十好友局', ownerId: String(game.ownerId ?? game.bankerId ?? ''),
     gameType: 'push_stone', config: game.config, maxPlayers: game.maxPlayers, balanceMode: game.balanceMode,
@@ -83,9 +84,8 @@ export function toClientState(root, game, viewerId, now) {
     activity: (game.activity ?? root.activity ?? []).slice(0, 12),
     ...(!isSpectator || finished ? { participantStats: game.participantStats ?? participantStats(root, game) } : {}),
     ...(finished ? { roundResults: roundResults(game) } : {}),
-    refillCount: viewerId === game.ownerId ? 0 : game.refillCount?.[viewerId] ?? 0,
-    totalPrincipal: viewerId === game.ownerId || isSpectator ? 0 : game.totalPrincipal?.[viewerId] ?? 10000,
-    canRefill: viewerId !== game.ownerId && viewer.role !== 'spectator' && balanceOf(root, game, viewerId, { allowMissing: true }) === 0 && (game.refillCount?.[viewerId] ?? 0) < 2,
+    refillCount, totalPrincipal,
+    canRefill: viewerId !== game.ownerId && !isSpectator && balanceOf(root, game, viewerId, { allowMissing: true }) === 0 && refillCount < 2,
   };
 }
 

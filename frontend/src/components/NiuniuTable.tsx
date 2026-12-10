@@ -1,14 +1,17 @@
 ﻿import { useEffect, useState } from 'react'
-import { ChevronLeft, Users, X } from 'lucide-react'
+import { ChevronLeft, X } from 'lucide-react'
 import { roomRuleSummary } from '../lib/gameModes'
+import { distributeSeats, useOrientation } from '../lib/orientation'
 import { sendAction } from '../services/socket'
 import type { ActionType, CardView, NiuniuSeat, NiuniuState, Player } from '../types'
+import { FullscreenButton, PwaHint } from './FullscreenButton'
 import { GameDialog } from './GameDialog'
 import { LandscapeGuard } from './LandscapeGuard'
 import { MusicToggle } from './MusicControl'
 import { PlayingCard } from './PlayingCard'
 import { RulesModal } from './RulesModal'
 import { ThemeToggle, type Theme } from './ThemeToggle'
+import './table-shell.css'
 import './NiuniuTable.css'
 
 const handNames = [
@@ -18,7 +21,8 @@ const handNames = [
 const format = new Intl.NumberFormat('zh-CN')
 const hiddenCard: CardView = { hidden: true }
 const signed = (net: number) => (net > 0 ? '+' : '') + format.format(net)
-const netClass = (net: number) => net > 0 ? 'positive' : net < 0 ? 'negative' : ''
+const netClass = (net: number) => net > 0 ? 'pos' : net < 0 ? 'neg' : ''
+const handLabel = (seat?: NiuniuSeat) => seat?.hand ? `${handNames[seat.hand.level - 1]} · ${seat.hand.multiplier}×` : null
 
 interface Props {
   state: NiuniuState
@@ -42,35 +46,38 @@ function useCountdown(state: NiuniuState) {
   return state.remainingMs === null ? null : remaining
 }
 
-function Seat({ player, seat, phase, round, drawing, net, bankerMultiplier }: {
-  player: Player; seat: NiuniuSeat; phase: NiuniuState['phase']; round: number
-  drawing: boolean; net?: number; bankerMultiplier?: number
-}) {
+function Seat({ player, seat, state, drawing }: { player: Player; seat: NiuniuSeat; state: NiuniuState; drawing: boolean }) {
+  const phase = state.phase
   const cardCount = phase === 'grab_banker' || phase === 'player_bet' ? 4 : 5
   const cards = Array.isArray(seat.cards) ? seat.cards : seat.inRound ? Array<CardView>(cardCount).fill(hiddenCard) : []
   const awaiting = phase === 'waiting' || phase === 'settled'
   const status = awaiting ? seat.ready ? '已准备' : player.online ? '待准备' : '离线'
-    : phase === 'grab_banker' ? seat.grabMultiplier === undefined ? '待抢庄' : seat.grabMultiplier ? seat.grabMultiplier + '× 抢庄' : '不抢'
-      : phase === 'player_bet' ? player.isBanker ? '已定庄' : seat.betMultiplier ? seat.betMultiplier + '× 下注' : '待下注'
+    : phase === 'grab_banker' ? seat.grabMultiplier === undefined ? '待抢庄' : seat.grabMultiplier ? `${seat.grabMultiplier}× 抢庄` : '不抢'
+      : phase === 'player_bet' ? player.isBanker ? '已定庄' : seat.betMultiplier ? `${seat.betMultiplier}× 下注` : '待下注'
         : seat.shown ? '已亮牌' : '待亮牌'
+  const net = state.roundResults?.find(result => result.userId === player.id)?.net
+  const label = handLabel(seat)
+  const flag = player.isBanker ? `庄 ${state.bankerMultiplier ?? 0}×`
+    : phase === 'grab_banker' && seat.grabMultiplier ? `抢 ${seat.grabMultiplier}×`
+      : phase === 'player_bet' && seat.betMultiplier ? `下 ${seat.betMultiplier}×` : null
+
   return (
-    <article className={'nn-seat' + (player.isSelf ? ' nn-self' : '') + (player.isBanker ? ' nn-banker' : '') + (drawing ? ' nn-draw' : '')}>
-      {cards.length > 0 && <div className="nn-cards" aria-label={Array.isArray(seat.cards) ? '手牌' : '手牌未公开'}>
-        {cards.map((card, index) => (
-          <span className="nn-card" key={round + '-' + (card.id ?? index)} style={{ animationDelay: index * 40 + 'ms' }}>
-            <PlayingCard card={card} lifted={seat.hand?.niuIndices?.includes(index)} highlighted={seat.hand?.niuIndices?.includes(index)} />
-          </span>
-        ))}
-      </div>}
-      <div className="nn-seat-line">
-        <b title={player.name}>{player.name}</b>
-        {player.isBanker && <span className="nn-banker-mark">庄 {bankerMultiplier}×</span>}
-        {seat.hand && <span className={'nn-hand-label' + (seat.hand.level >= 11 ? ' premium' : '')}>{handNames[seat.hand.level - 1]} · {seat.hand.multiplier}×</span>}
+    <article className={'tbl-seat' + (player.isBanker ? ' is-banker' : '') + (drawing ? ' is-active' : '')}>
+      {flag && <span className={'tbl-flag' + (player.isBanker ? '' : ' accent')}>{flag}</span>}
+      <div className="tbl-seat-head">
+        <span className="tbl-avatar" aria-hidden="true">{player.name.slice(0, 1)}</span>
+        <span className="tbl-seat-id">
+          <b title={player.name}>{player.name}</b>
+          {net !== undefined && <span className={'tbl-net ' + netClass(net)} aria-label={`本局盈亏 ${signed(net)}`}>{signed(net)}</span>}
+        </span>
       </div>
-      <div className="nn-seat-line nn-seat-status">
-        <span>{status}</span>
-        {net !== undefined && <strong key={round} className={'nn-net ' + netClass(net)} aria-label={'本局盈亏 ' + signed(net)}>{signed(net)}</strong>}
-        {net === undefined && player.isSelf && <span>{signed(player.beans)} 豆</span>}
+      <div className="tbl-seat-body">
+        <div className="tbl-mini" aria-label={Array.isArray(seat.cards) ? '手牌' : cards.length ? '手牌未公开' : undefined}>
+          {cards.map((card, index) => (
+            <PlayingCard key={state.round + '-' + (card.id ?? index)} card={card} />
+          ))}
+        </div>
+        <span className={'tbl-badge' + (label && seat.hand && seat.hand.level >= 11 ? ' gold' : label ? ' accent' : '')}>{label ?? status}</span>
       </div>
     </article>
   )
@@ -80,6 +87,7 @@ export function NiuniuTable({ state, theme, connected, onToggleTheme, onLeave, o
   const [dialog, setDialog] = useState<'rules' | 'members' | 'dissolve' | null>(null)
   const [busy, setBusy] = useState(false)
   const remaining = useCountdown(state)
+  const orientation = useOrientation()
   const members = state.players.filter(player => !player.left)
   const self = state.players.find(player => player.id === state.selfId)
   const ownSeat = state.seats.find(seat => seat.playerId === state.selfId)
@@ -88,10 +96,15 @@ export function NiuniuTable({ state, theme, connected, onToggleTheme, onLeave, o
     const player = state.players.find(member => member.id === seat.playerId)
     return player && (awaiting ? !player.left : seat.inRound) ? [{ player, seat }] : []
   })
-  const peers = seated.filter(({ player }) => player.id !== state.selfId)
-  const top = Math.min(peers.length, peers.length >= 7 ? 4 : 3)
-  const leftEnd = top + Math.ceil((peers.length - top) / 2)
-  const crowded = seated.length >= 7
+  const selfIndex = seated.findIndex(({ player }) => player.isSelf)
+  const ordered = selfIndex < 0 ? seated : [...seated.slice(selfIndex + 1), ...seated.slice(0, selfIndex)]
+  const others = ordered.filter(({ player }) => !player.isSelf)
+  const distribution = distributeSeats(others.length, orientation)
+  const peers = others.slice(0, distribution.capacity)
+  const hiddenPeers = others.length - peers.length
+  const leftSeats = peers.slice(0, distribution.left).reverse()
+  const topSeats = peers.slice(distribution.left, distribution.left + distribution.top)
+  const rightSeats = peers.slice(distribution.left + distribution.top)
   const online = seated.filter(({ player }) => player.online).length
   const theirTurn = state.phase === 'player_bet' ? seated.filter(({ player }) => !player.isBanker) : seated
   const complete = theirTurn.filter(({ seat }) => {
@@ -103,6 +116,7 @@ export function NiuniuTable({ state, theme, connected, onToggleTheme, onLeave, o
   const banker = state.players.find(player => player.id === state.bankerId)
   const draw = state.phase === 'player_bet' && (state.bankerCandidates?.length ?? 0) > 1
   const myNet = state.roundResults?.find(result => result.userId === state.selfId)?.net
+  const seconds = Math.ceil((remaining ?? 0) / 1000)
 
   async function act(type: ActionType, payload: Record<string, unknown> = {}) {
     setBusy(true)
@@ -116,12 +130,10 @@ export function NiuniuTable({ state, theme, connected, onToggleTheme, onLeave, o
   }
 
   function renderSeat({ player, seat }: (typeof seated)[number]) {
-    return <Seat key={player.id} player={player} seat={seat} phase={state.phase} round={state.round}
-      drawing={draw && player.isBanker === true} bankerMultiplier={state.bankerMultiplier}
-      net={state.roundResults?.find(result => result.userId === player.id)?.net} />
+    return <Seat key={player.id} player={player} seat={seat} state={state} drawing={draw && player.isBanker === true} />
   }
 
-  const options: Array<{ label: string; type: ActionType; payload?: Record<string, unknown> }> = []
+  const options: Array<{ label: string; sub?: string; type: ActionType; payload?: Record<string, unknown> }> = []
   let prompt = self?.pendingSeat ? '本局旁观，结算后自动入座' : '旁观中'
   if (self?.role === 'player' && ownSeat) {
     if (awaiting) {
@@ -131,64 +143,101 @@ export function NiuniuTable({ state, theme, connected, onToggleTheme, onLeave, o
       prompt = ownSeat.grabMultiplier === undefined ? '看四张牌，选择抢庄倍数' : '已选择，等待其他玩家抢庄'
       if (ownSeat.grabMultiplier === undefined) {
         for (let multiplier = 0; multiplier <= state.config.maxGrabMultiplier; multiplier++) {
-          options.push({ label: multiplier ? multiplier + '×' : '不抢', type: 'NN_GRAB_BANKER', payload: { multiplier } })
+          options.push({ label: multiplier ? `${multiplier}×` : '不抢', type: 'NN_GRAB_BANKER', payload: { multiplier } })
         }
       }
     } else if (state.phase === 'player_bet') {
       prompt = self.isBanker ? '你是庄家，等待闲家下注' : ownSeat.betMultiplier ? '已下注，等待补发第五张' : '选择闲家下注倍数'
       if (!self.isBanker && !ownSeat.betMultiplier) {
-        for (const multiplier of state.config.betMultipliers) options.push({ label: multiplier + '×', type: 'NN_BET', payload: { multiplier } })
+        for (const multiplier of state.config.betMultipliers) options.push({ label: `${multiplier}×`, type: 'NN_BET', payload: { multiplier } })
       }
     } else if (state.phase === 'show_cards') {
       prompt = ownSeat.shown ? '已亮牌，等待其他玩家' : '第五张已发，亮牌后参与比牌'
-      if (!ownSeat.shown) options.push({ label: '亮牌', type: 'NN_SHOW' })
+      if (!ownSeat.shown) options.push({ label: '立即亮牌', sub: handLabel(ownSeat) ?? undefined, type: 'NN_SHOW' })
     }
   }
 
+  const ownCards: CardView[] = Array.isArray(ownSeat?.cards)
+    ? ownSeat.cards
+    : ownSeat?.inRound ? Array<CardView>(state.phase === 'grab_banker' || state.phase === 'player_bet' ? 4 : 5).fill(hiddenCard) : []
+  const ownLabel = handLabel(ownSeat)
+  const selfRole = !self || self.role !== 'player' || !ownSeat ? '旁观中'
+    : self.isBanker ? `庄家 · ${state.bankerMultiplier ?? 0}×`
+      : ownSeat.betMultiplier ? `闲家 · 下注 ${ownSeat.betMultiplier}×`
+        : ownSeat.grabMultiplier ? `抢庄 ${ownSeat.grabMultiplier}×` : '闲家'
+
   return (
-    <LandscapeGuard onLeave={onLeave}>
-      <main className="nn-table">
-        <header className="nn-topbar">
+    <LandscapeGuard>
+      <main className="tbl nn-table" data-orient={orientation}>
+        <header className="tbl-topbar">
           <button className="glass-circle" type="button" aria-label="返回大厅" onClick={onLeave}><ChevronLeft /></button>
-          <div className="nn-room">
-            <h1>{state.roomName ?? '抢庄牛牛'}</h1>
+          <div className="tbl-room">
+            <h1>抢庄牛牛 · 第 {state.round} 局</h1>
             <p title={roomRuleSummary(state).join(' · ')}>{roomRuleSummary(state).join(' · ')}</p>
           </div>
-          <span className="nn-round">第 {state.round} 局</span>
-          <nav className="nn-tools" aria-label="牌桌选项">
+          <nav className="tbl-tools" aria-label="牌桌选项">
             <button type="button" className="table-rules-button" onClick={() => setDialog('rules')}>规则</button>
             <MusicToggle />
             <ThemeToggle theme={theme} onToggle={onToggleTheme} />
-            <button className="glass-circle" type="button" aria-label="房间成员" onClick={() => setDialog('members')}><Users /></button>
+            <FullscreenButton />
+            <button className="glass-circle tbl-members-count" type="button" aria-label={`房间成员 ${members.length} 人`} onClick={() => setDialog('members')}>
+              {members.length}
+            </button>
           </nav>
         </header>
 
-        <section className={'nn-board' + (crowded ? ' nn-dense' : '')} aria-label="抢庄牛牛牌桌">
-          <div className="nn-top-seats">{peers.slice(0, top).map(renderSeat)}</div>
-          <div className="nn-side nn-left">{peers.slice(top, leftEnd).map(renderSeat)}</div>
-          <div className="nn-side nn-right">{peers.slice(leftEnd).map(renderSeat)}</div>
-          <div className="nn-center">
-            <span className="nn-game-title">抢庄牛牛</span>
-            <h2>{state.phaseLabel}</h2>
-            {banker && <p className="nn-banker-name">{draw ? '同倍抽庄 · ' : '庄家 · '}{banker.name} {state.bankerMultiplier}×</p>}
-            {remaining !== null ? (
-              <div className="nn-clock">
-                <div><span>已操作 {complete}/{theirTurn.length}</span><time>{Math.ceil(remaining / 1000)} 秒</time></div>
-                <progress value={Math.min(remaining, 15000)} max={15000} aria-label="本阶段剩余时间" />
-              </div>
-            ) : <p>{state.phase === 'settled' && myNet !== undefined ? '本局 ' + signed(myNet) + ' 豆 · ' : ''}已准备 {complete}/{online}</p>}
+        <section className="tbl-board" aria-label="抢庄牛牛牌桌">
+          <div className="tbl-top" style={{ ['--tbl-top-count' as string]: Math.max(1, distribution.top) }}>
+            {topSeats.map(renderSeat)}
           </div>
-          <div className="nn-bottom-seat">
-            {self && ownSeat && seated.some(({ player }) => player.id === self.id) && renderSeat({ player: self, seat: ownSeat })}
+          <div className="tbl-left">{leftSeats.map(renderSeat)}</div>
+          <div className="tbl-right">{rightSeats.map(renderSeat)}</div>
+          <div className="tbl-center">
+            <div className="tbl-center-card">
+              <span className="tbl-center-label">{state.phaseLabel}</span>
+              <b className="tbl-center-value">
+                {remaining !== null ? `${String(seconds).padStart(2, '0')}s` : `${complete}/${online}`}
+              </b>
+              <p className="tbl-center-sub">
+                {remaining !== null ? `已操作 ${complete}/${theirTurn.length} 人` : `已准备 ${complete}/${online} 人`}
+              </p>
+            </div>
+            {banker && (
+              <p className="tbl-turn">{draw ? '同倍抽庄 · ' : '庄家 · '}{banker.name} {state.bankerMultiplier}×</p>
+            )}
+            {hiddenPeers > 0 && <p className="tbl-overflow">另有 {hiddenPeers} 人参战</p>}
           </div>
         </section>
 
-        <footer className="nn-actions">
-          <span role="status">{connected ? prompt : '连接中，正在刷新牌桌'}</span>
-          <div className="nn-choices">
-            {options.map(({ label, type, payload }) => (
-              <button key={label} type="button" className="nn-action" disabled={busy || !connected || remaining === 0}
-                onClick={() => void act(type, payload)}>{label}</button>
+        <footer className="tbl-dock">
+          {remaining !== null && (
+            <progress className="tbl-progress" value={Math.min(remaining, 15000)} max={15000} aria-label="本阶段剩余时间" />
+          )}
+          <div className={'tbl-dock-body' + (ownCards.length > 3 ? ' is-stacked' : '')}>
+            <div className="tbl-dock-info">
+              <div className="tbl-dock-title">
+                <span>我（{selfRole}）</span>
+                {ownLabel && <span className="tbl-badge gold">{ownLabel}</span>}
+              </div>
+              <p className="tbl-dock-sub" role="status">
+                {connected ? prompt : '连接中，正在刷新牌桌'}
+                {myNet !== undefined ? ` · 本局 ${signed(myNet)}` : ''}
+              </p>
+            </div>
+            <div className="tbl-dock-cards" aria-label="我的手牌">
+              {ownCards.map((card, index) => (
+                <PlayingCard key={state.round + '-' + (card.id ?? index)} card={card}
+                  lifted={ownSeat?.hand?.niuIndices?.includes(index)}
+                  highlighted={ownSeat?.hand?.niuIndices?.includes(index)} />
+              ))}
+            </div>
+          </div>
+          <div className="tbl-actions" style={{ ['--tbl-action-count' as string]: Math.max(1, options.length) }}>
+            {options.map(({ label, sub, type, payload }) => (
+              <button key={label} type="button" className={'tbl-btn' + (options.length === 1 ? ' primary wide' : '')}
+                disabled={busy || !connected || remaining === 0} onClick={() => void act(type, payload)}>
+                {label}{sub && <small>{sub}</small>}
+              </button>
             ))}
           </div>
         </footer>
@@ -207,6 +256,7 @@ export function NiuniuTable({ state, theme, connected, onToggleTheme, onLeave, o
               {player.role === 'player' && (self?.role === 'player' || state.phase === 'settled') && <span>{signed(player.beans)} 豆</span>}
             </li>)}
           </ul>
+          <PwaHint />
           {state.ownerId === state.selfId && awaiting && <button type="button" className="danger-capsule" onClick={() => setDialog('dissolve')}>解散房间</button>}
         </section>
       </GameDialog>}
@@ -223,4 +273,3 @@ export function NiuniuTable({ state, theme, connected, onToggleTheme, onLeave, o
     </LandscapeGuard>
   )
 }
-

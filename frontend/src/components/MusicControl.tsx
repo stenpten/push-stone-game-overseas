@@ -5,9 +5,11 @@ type PlaybackState = 'playing' | 'paused'
 
 const MUSIC_SRC = '/music/大壮-上了年纪的男人-1分35至3分40.mp3'
 
-/** 音频元素放在模块级，页面切换（登录 → 大厅 → 牌桌）时不会中断或重播。 */
+/**
+ * 音频元素放在模块级，页面切换（登录 → 大厅 → 牌桌）时不会中断或重播。
+ * 首次点击前完全不创建元素：preload='none'，避免首屏拉取 5 MB MP3 抢占登录与接口带宽。
+ */
 let audio: HTMLAudioElement | null = null
-let autoStartTried = false
 const listeners = new Set<(state: PlaybackState) => void>()
 
 function notify(state: PlaybackState) {
@@ -17,7 +19,7 @@ function notify(state: PlaybackState) {
 function ensureAudio(): HTMLAudioElement {
   if (audio) return audio
   const element = new Audio(MUSIC_SRC)
-  element.preload = 'auto'
+  element.preload = 'none'
   element.loop = true
   element.addEventListener('play', () => notify('playing'))
   element.addEventListener('pause', () => notify('paused'))
@@ -29,13 +31,8 @@ export function MusicToggle({ className = '' }: { className?: string }) {
   const [playback, setPlayback] = useState<PlaybackState>('paused')
 
   useEffect(() => {
-    const element = ensureAudio()
-    if (!autoStartTried) {
-      autoStartTried = true
-      void element.play().catch(() => undefined)
-    }
     listeners.add(setPlayback)
-    setPlayback(element.paused ? 'paused' : 'playing')
+    setPlayback(audio && !audio.paused ? 'playing' : 'paused')
     return () => {
       listeners.delete(setPlayback)
     }

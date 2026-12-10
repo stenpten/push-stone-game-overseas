@@ -28,21 +28,38 @@ type CloudRoom = (GameSettings | { gameType?: undefined; config?: undefined }) &
 
 const API_BASE = import.meta.env.VITE_API_BASE ?? '/api'
 const SESSION_MARKER = 'push-stone-session-active'
+const REQUEST_TIMEOUT_MS = 10_000
 let token = localStorage.getItem('push-stone-token') ?? ''
 
 export async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const response = await fetch(`${API_BASE}${path}`, {
-    ...init,
-    credentials: 'include',
-    headers: {
-      'Content-Type': 'application/json',
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      ...init.headers,
-    },
-  })
-  const data = await response.json().catch(() => ({}))
-  if (!response.ok) throw new Error(data.error ?? data.message ?? `请求失败（${response.status}）`)
-  return data as T
+  const controller = new AbortController()
+  const external = init.signal
+  const abortFromExternal = () => controller.abort(external?.reason)
+  if (external?.aborted) abortFromExternal()
+  else external?.addEventListener('abort', abortFromExternal, { once: true })
+  const timer = window.setTimeout(() => controller.abort(new DOMException('请求超时', 'TimeoutError')), REQUEST_TIMEOUT_MS)
+
+  try {
+    const response = await fetch(`${API_BASE}${path}`, {
+      ...init,
+      signal: controller.signal,
+      credentials: 'include',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        ...init.headers,
+      },
+    })
+    const data = await response.json().catch(() => ({}))
+    if (!response.ok) throw new Error(data.error ?? data.message ?? `请求失败（${response.status}）`)
+    return data as T
+  } catch (reason) {
+    if (controller.signal.aborted && !external?.aborted) throw new Error('请求超时，请检查网络后重试')
+    throw reason
+  } finally {
+    window.clearTimeout(timer)
+    external?.removeEventListener('abort', abortFromExternal)
+  }
 }
 
 function roomFromCloud(room: CloudRoom): RoomListItem {

@@ -5,6 +5,7 @@ import { toClientState as zhajinhuaView } from './zhajinhua/view.js';
 import { HttpError } from '../auth.js';
 import * as pushStone from './pushStone/engine.js';
 import { phaseMap, phaseLabels, toClientState } from './pushStone/view.js';
+import { niuniuNeedsAdvance, zhajinhuaNeedsAdvance } from './ledgerPolling.js';
 
 const positive = (value) => Number.isSafeInteger(value) && value > 0;
 const unlimited = (value) => value === null || positive(value);
@@ -24,6 +25,7 @@ export const modes = {
   push_stone: {
     maxPlayers: 20, balanceMode: 'room-v2', defaults: {}, validators: {},
     newGame: pushStone.newGame, applyAction: pushStone.applyAction, runDueTimeouts: pushStone.runDueTimeouts,
+    needsAdvance: pushStone.needsAdvance,
     leave: pushStone.leaveRoom, summarize: pushStone.participantStats, toClientState,
     phase: (game) => ({ phase: phaseMap[game.phase], phaseLabel: phaseLabels[game.phase] }),
   },
@@ -36,6 +38,7 @@ export const modes = {
     phase: zhajinhua.phase,
     applyAction: (_root, game, user, action, payload, now) => zhajinhua.play(game, game.config, user.id, { ...action, payload }, now),
     runDueTimeouts: (_root, game, now) => zhajinhua.advance(game, game.config, now),
+    needsAdvance: zhajinhuaNeedsAdvance,
     leave: (_root, userId, now, game) => zhajinhua.leave(game, game.config, userId, now),
     summarize: (_root, game) => zhajinhua.summarize(game),
     toClientState: (_root, game, viewerId, now) => zhajinhuaView(game, viewerId, now, game.roomId, game.name, game.config),
@@ -58,6 +61,7 @@ export const modes = {
     phase: niuniu.phase,
     applyAction: (_root, game, user, action, payload, now) => niuniu.play(game, game.config, user.id, { ...action, payload }, now),
     runDueTimeouts: (_root, game, now) => niuniu.advance(game, game.config, now),
+    needsAdvance: niuniuNeedsAdvance,
     summarize: (_root, game) => niuniu.summarize(game),
     toClientState: (_root, game, viewerId, now) => niuniuView(game, viewerId, now, game.roomId, game.name, game.config),
   },
@@ -71,7 +75,7 @@ export function getMode(gameType = 'push_stone') {
 export function roomConfig(gameType, config = {}) {
   const mode = getMode(gameType);
   if (!config || typeof config !== 'object' || Array.isArray(config)) throw new HttpError(400, '房间规则配置无效');
-  const result = structuredClone(mode.defaults);
+  const result = Object.fromEntries(Object.entries(mode.defaults).map(([key, value]) => [key, Array.isArray(value) ? [...value] : value]));
   for (const [key, value] of Object.entries(config)) {
     if (!Object.hasOwn(mode.validators, key) || !mode.validators[key](value)) throw new HttpError(400, '房间规则配置无效');
     result[key] = structuredClone(value);

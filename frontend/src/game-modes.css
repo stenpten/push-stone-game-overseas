@@ -168,7 +168,7 @@
 .player-ui .playing-card.highlighted { outline: 2px solid var(--accent); outline-offset: 2px; }
 .player-ui .playing-card.lifted { translate: 0 -5px; transition: translate 150ms ease-out; }
 
-.player-ui .landscape-prompt { display: none; }
+.player-ui .table-shell { min-height: 100dvh; }
 .player-ui .mode-waiting { width: min(100%, 1040px); margin-inline: auto; }
 .player-ui .mode-room { display: grid; gap: 10px; padding: clamp(16px, 3vw, 28px); }
 .player-ui .mode-room h1 { margin: 0; font-size: 23px; }
@@ -178,38 +178,11 @@
 .player-ui .mode-member-list li { padding: 6px 10px; border-radius: 10px; background: var(--fill); }
 .player-ui .mode-room button { justify-self: start; }
 
-@media (orientation: portrait) and (max-width: 767px), (orientation: portrait) and (pointer: coarse) {
-  .player-ui .landscape-content { display: none; }
-  .player-ui .landscape-prompt {
-    min-height: 100dvh;
-    padding: 24px;
-    display: grid;
-    place-content: center;
-    justify-items: center;
-    gap: 12px;
-    text-align: center;
-    animation: fade-in 220ms ease-out;
-  }
-  .player-ui .landscape-prompt h2,
-  .player-ui .landscape-prompt p { margin: 0; }
-  .player-ui .landscape-prompt p { color: var(--text-2); }
-  .player-ui .landscape-icon { display: flex; align-items: center; gap: 6px; color: var(--accent); }
-  .player-ui .landscape-icon svg:first-child { width: 36px; height: 36px; animation: landscape-rotate 700ms var(--ease-glass) both; }
-}
-
-@keyframes landscape-rotate {
-  from { rotate: 0deg; }
-  to { rotate: 90deg; }
-}
-
 @media (max-width: 380px) {
   .player-ui .table-topbar .top-actions { gap: 5px; }
   .player-ui .table-rules-button { padding-inline: 8px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .player-ui .landscape-prompt,
-  .player-ui .landscape-icon svg:first-child { animation: none; }
-  .player-ui .landscape-icon svg:first-child { rotate: 90deg; }
   .player-ui .playing-card.lifted { transition: none; }
 }

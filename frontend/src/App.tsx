@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { AdminScreen } from './components/AdminScreen'
 import { AuthScreen } from './components/AuthScreen'
 import { LobbyScreen, ResultSummary } from './components/LobbyScreen'
@@ -22,6 +22,8 @@ export default function App() {
 function AdminApp() {
   const { theme, toggleTheme } = useTheme()
 
+  useEffect(() => { document.title = '星空娱乐 · 开发者后台' }, [])
+
   return (
     <div className="player-ui" data-theme={theme}>
       <AdminScreen theme={theme} onToggleTheme={toggleTheme} />
@@ -38,6 +40,7 @@ function GameApp() {
   const [message, setMessage] = useState('')
   const [connected, setConnected] = useState(false)
   const [loading, setLoading] = useState(api.hasToken())
+  const initialStateRef = useRef<GameState | null>(null)
 
   useEffect(() => {
     if (!api.hasToken()) return
@@ -46,6 +49,8 @@ function GameApp() {
 
   useEffect(() => {
     if (!user || !activeRoom || !api.hasToken()) return
+    const initialState = initialStateRef.current
+    initialStateRef.current = null
     return connectGame(api.getToken(), activeRoom.room.id, {
       onState: setState,
       onError: showToast,
@@ -57,7 +62,7 @@ function GameApp() {
         setActiveRoom(null)
       },
       onConnectionChange: setConnected,
-    })
+    }, initialState ?? undefined)
   }, [user, activeRoom?.room.id])
 
   function showToast(text: string) { setMessage(text); window.setTimeout(() => setMessage(''), 3200) }
@@ -69,9 +74,12 @@ function GameApp() {
   async function enterRoom(room: RoomListItem, role: RoomRole, initialState?: GameState) {
     setActiveRoom({ room, role })
     if (initialState) {
+      // 建房 / 入房已返回牌桌状态：直接复用，不再补发一次 GET /api/game/state。
+      initialStateRef.current = initialState
       setState(initialState)
       return
     }
+    initialStateRef.current = null
     setLoading(true)
     try {
       setState(await api.state(room.id))
@@ -91,6 +99,7 @@ function GameApp() {
     if (state && (state.gameType !== 'push_stone' || state.bankerId !== state.selfId)) {
       await sendAction('LEAVE_ROOM').catch(() => undefined)
     }
+    initialStateRef.current = null
     setConnected(false)
     setState(null)
     setActiveRoom(null)
@@ -120,6 +129,7 @@ function GameApp() {
   function logout() {
     void api.logout().catch(() => undefined)
     api.clearToken()
+    initialStateRef.current = null
     setConnected(false)
     setUser(null)
     setState(null)

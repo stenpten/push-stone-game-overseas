@@ -1,6 +1,7 @@
 import { X } from 'lucide-react'
 import { gameLabels, roomRuleSummary } from '../lib/gameModes'
 import type { BalanceMode, GameSettings } from '../types'
+import { PwaHint } from './FullscreenButton'
 import { GameDialog } from './GameDialog'
 
 const zhajinhuaHands = [
@@ -115,6 +116,7 @@ export function RulesModal({ settings, onClose }: { settings: GameSettings & { b
             </>
           )}
         </div>
+        <PwaHint />
       </section>
     </GameDialog>
   )

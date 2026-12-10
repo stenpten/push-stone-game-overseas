@@ -62,7 +62,7 @@ export function AuthScreen({
           ))}
         </div>
 
-        <h1 className="brand-title">推大十</h1>
+        <h1 className="brand-title">星空娱乐</h1>
 
         <section className="glass-island auth-panel">
           <div className="segmented auth-tabs" role="tablist">

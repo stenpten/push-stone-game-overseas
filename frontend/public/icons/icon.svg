@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="星空娱乐">
+  <defs>
+    <radialGradient id="sky" cx="50%" cy="38%" r="78%">
+      <stop offset="0" stop-color="#1E2B4D" />
+      <stop offset="55%" stop-color="#0F172A" />
+      <stop offset="100%" stop-color="#050814" />
+    </radialGradient>
+    <radialGradient id="halo" cx="50%" cy="50%" r="50%">
+      <stop offset="0" stop-color="#F0D59E" stop-opacity=".55" />
+      <stop offset="100%" stop-color="#F0D59E" stop-opacity="0" />
+    </radialGradient>
+    <linearGradient id="star" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#FFFFFF" />
+      <stop offset="55%" stop-color="#F6E3B4" />
+      <stop offset="100%" stop-color="#D5AE67" />
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" fill="url(#sky)" />
+  <circle cx="256" cy="256" r="210" fill="url(#halo)" />
+  <g fill="#FFFFFF">
+    <circle cx="96" cy="118" r="5" opacity=".85" />
+    <circle cx="408" cy="96" r="4" opacity=".6" />
+    <circle cx="436" cy="330" r="5" opacity=".7" />
+    <circle cx="84" cy="352" r="4" opacity=".55" />
+    <circle cx="176" cy="428" r="3.5" opacity=".5" />
+    <circle cx="352" cy="430" r="4.5" opacity=".65" />
+    <circle cx="150" cy="206" r="3" opacity=".45" />
+    <circle cx="372" cy="214" r="3" opacity=".45" />
+  </g>
+  <path fill="url(#star)" d="M256 76c9 104 28 123 132 132-104 9-123 28-132 132-9-104-28-123-132-132 104-9 123-28 132-132Z" />
+  <path fill="#FFFFFF" opacity=".92" d="M256 190c4.5 52 14 61.5 66 66-52 4.5-61.5 14-66 66-4.5-52-14-61.5-66-66 52-4.5 61.5-14 66-66Z" />
+</svg>

@@ -7,11 +7,26 @@ const CUT_CLAIM_MS = 15_000;
 const DEAL_CHOICE_MS = 20_000;
 const gateMap = { heaven: 'tian', exit: 'chu', end: 'mo' };
 const positionMap = { heaven: 'tian', exit: 'chu', end: 'mo', banker: 'banker' };
+
+function deadlineReached(game, now) {
+  return game.phaseDeadline && game.phaseDeadline <= now;
+}
+
+function onlineBankerCandidate(game, id) {
+  return game.players[id]?.online && !game.players[id]?.left;
+}
+
+export function needsAdvance(game, _config, now) {
+  return deadlineReached(game, now) && (game.phase === 'cut_claim' ||
+    (game.phase === 'deal_choice' && (!game.mode || game.mode === 'normal')) ||
+    (game.phase === 'banker_selection' && game.bankerCandidates.some((id) => onlineBankerCandidate(game, id))));
+}
+
 export function runDueTimeouts(root, game, now) {
   let changed = false;
-  while (game.phaseDeadline && game.phaseDeadline <= now) {
+  while (deadlineReached(game, now)) {
     if (game.phase === 'banker_selection') {
-      const candidates = game.bankerCandidates.filter((id) => game.players[id]?.online && !game.players[id]?.left);
+      const candidates = game.bankerCandidates.filter((id) => onlineBankerCandidate(game, id));
       delete game.phaseDeadline;
       if (!candidates.length) break;
       const bankerId = game.ownerId ?? candidates[0];
@@ -418,16 +433,34 @@ export function pruneRoundHistory(root, maxGames = MAX_RECORDED_GAMES) {
 }
 
 export function normalizeRefillFields(game) {
-  if (!game.refillCount || typeof game.refillCount !== 'object' || Array.isArray(game.refillCount)) game.refillCount = {};
-  if (!game.totalPrincipal || typeof game.totalPrincipal !== 'object' || Array.isArray(game.totalPrincipal)) game.totalPrincipal = {};
+  if (!isRefillMap(game.refillCount)) game.refillCount = {};
+  if (!isRefillMap(game.totalPrincipal)) game.totalPrincipal = {};
   if (game.balanceMode === 'room-v1' || game.balanceMode === 'room-v2') {
     for (const [id, member] of Object.entries(game.players ?? {})) {
       const userId = Number(id);
       if (!Number.isInteger(userId) || userId === game.ownerId || member.role === 'spectator') continue;
-      if (!Number.isSafeInteger(game.refillCount[userId]) || game.refillCount[userId] < 0) game.refillCount[userId] = 0;
-      if (!Number.isSafeInteger(game.totalPrincipal[userId]) || game.totalPrincipal[userId] < 0) game.totalPrincipal[userId] = 10000 + game.refillCount[userId] * 5000;
+      const { refillCount, totalPrincipal } = refillDetails(game, userId);
+      game.refillCount[userId] = refillCount;
+      game.totalPrincipal[userId] = totalPrincipal;
     }
   }
+}
+
+function isRefillMap(value) {
+  return value && typeof value === 'object' && !Array.isArray(value);
+}
+
+export function refillDetails(game, userId) {
+  if (userId === game.ownerId) return { refillCount: 0, totalPrincipal: 0 };
+  const member = game.players[userId];
+  let refillCount = isRefillMap(game.refillCount) ? game.refillCount[userId] : undefined;
+  let totalPrincipal = isRefillMap(game.totalPrincipal) ? game.totalPrincipal[userId] : undefined;
+  if (member?.role === 'spectator') return { refillCount: refillCount ?? 0, totalPrincipal: 0 };
+  if ((game.balanceMode === 'room-v1' || game.balanceMode === 'room-v2') && member) {
+    if (!Number.isSafeInteger(refillCount) || refillCount < 0) refillCount = 0;
+    if (!Number.isSafeInteger(totalPrincipal) || totalPrincipal < 0) totalPrincipal = 10000 + refillCount * 5000;
+  }
+  return { refillCount: refillCount ?? 0, totalPrincipal: totalPrincipal ?? 10000 };
 }
 
 export function bankerNet(root, game) {
@@ -438,7 +471,6 @@ export function bankerNet(root, game) {
 }
 
 export function participantStats(root, game) {
-  normalizeRefillFields(game);
   const users = new Map(root.users.map((user) => [user.id, user]));
   const knownGameIds = new Set([game.id, ...(game.completedGameIds ?? [])]);
   const roomLedger = root.ledger.filter((entry) => entry.roomId === game.roomId
@@ -456,8 +488,7 @@ export function participantStats(root, game) {
     const user = users.get(userId);
     const membershipRole = game.players[userId]?.role ?? 'player';
     const finalBalance = balanceOf(root, game, userId, { allowMissing: true });
-    const refillCount = userId === game.ownerId || membershipRole === 'spectator' ? 0 : game.refillCount[userId] ?? 0;
-    const totalPrincipal = userId === game.ownerId || membershipRole === 'spectator' ? 0 : game.totalPrincipal[userId] ?? 10000;
+    const { refillCount, totalPrincipal } = refillDetails(game, userId);
     const ledgerNet = (archivedUsers[userId]?.net ?? 0) + entries.filter((entry) => entry.type !== 'refill_principal').reduce((sum, entry) => sum + entry.amount, 0);
     const playerNet = game.balanceMode === 'room-v1' || game.balanceMode === 'room-v2' ? finalBalance - totalPrincipal : ledgerNet;
     return {
@@ -469,7 +500,7 @@ export function participantStats(root, game) {
       balance: finalBalance,
       finalBalance,
       totalPrincipal,
-      refillCount,
+      refillCount: membershipRole === 'spectator' ? 0 : refillCount,
     };
   });
   return stats;

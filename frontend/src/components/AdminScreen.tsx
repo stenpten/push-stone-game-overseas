@@ -356,21 +356,15 @@ export function AdminScreen({ theme, onToggleTheme }: Props) {
             <div className="admin-user-list">
               {users.map(user => (
                 <article className="glass-island admin-user-card" key={user.id}>
-                  <div className="admin-user-field admin-user-id">
-                    <span>用户编号</span>
-                    <code>{user.id}</code>
-                  </div>
-                  <div className="admin-user-field admin-user-name">
-                    <span>账号名称</span>
-                    <b><i><UserRound /></i>{user.username}</b>
-                  </div>
-                  <div className="admin-user-field admin-user-password">
-                    <span>密码</span>
-                    {user.password ? <code>{user.password}</code> : <em>历史加密，重登或重置后可见</em>}
-                  </div>
-                  <div className="admin-user-field admin-user-created">
-                    <span>注册时间</span>
-                    <time dateTime={user.createdAt}>{formatCreatedAt(user.createdAt)}</time>
+                  <div className="admin-user-main">
+                    <b className="admin-user-name"><i><UserRound /></i>{user.username}</b>
+                    <div className="admin-user-fields">
+                      <span className="admin-user-field admin-user-id">编号<code>{user.id}</code></span>
+                      <span className="admin-user-field admin-user-password">
+                        密码{user.password ? <code>{user.password}</code> : <em>历史加密，重登或重置后可见</em>}
+                      </span>
+                      <span className="admin-user-field admin-user-created">注册<time dateTime={user.createdAt}>{formatCreatedAt(user.createdAt)}</time></span>
+                    </div>
                   </div>
                   <div className="admin-user-action">
                     <button type="button" className="secondary-capsule admin-reset-btn" onClick={() => openReset(user)}>
