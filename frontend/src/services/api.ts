@@ -1,10 +1,10 @@
 import type {
-  AuthResponse, GameState, ParticipantStat, RoomListItem, RoomResultSummary, RoomRole,
+  AuthResponse, BalanceMode, GameSettings, GameState, ParticipantStat, RoomListItem, RoomResultSummary, RoomRole,
 } from '../types'
 
 type StateResponse = GameState | { state: GameState }
 
-type CloudRoom = {
+type CloudRoom = (GameSettings | { gameType?: undefined; config?: undefined }) & {
   id: string
   name: string
   ownerId: string
@@ -15,11 +15,14 @@ type CloudRoom = {
   round: number
   playerCount: number
   spectatorCount: number
+  maxPlayers?: number
+  balanceMode?: BalanceMode
   bettorCount: number
   accepted: number
   limit: number
   joined: boolean
   canJoin: boolean
+  canSpectate?: boolean
   createdAt: number | string
 }
 
@@ -43,30 +46,37 @@ export async function request<T>(path: string, init: RequestInit = {}): Promise<
 }
 
 function roomFromCloud(room: CloudRoom): RoomListItem {
+  const settings: GameSettings = room.gameType ? room : { gameType: 'push_stone', config: {} }
   return {
+    ...settings,
     id: room.id,
     name: room.name,
-    status: room.phase === 'waiting_start' ? 'open' : 'playing',
+    status: room.phase === 'dissolved' ? 'finished'
+      : room.phase === 'waiting_start' || room.phase === 'waiting' || (room.phase === 'settled' && settings.gameType !== 'push_stone') ? 'open' : 'playing',
     host: { id: String(room.ownerId), name: room.bankerName },
     playerCount: room.playerCount,
     spectatorCount: room.spectatorCount,
-    maxUsers: 20,
+    maxPlayers: room.maxPlayers ?? (settings.gameType === 'push_stone' ? 20 : 10),
+    balanceMode: room.balanceMode ?? (settings.gameType === 'push_stone' ? 'room-v2' : 'ledger-zero'),
     round: room.round,
     createdAt: typeof room.createdAt === 'number' ? new Date(room.createdAt).toISOString() : room.createdAt,
     phase: room.phase,
     phaseLabel: room.phaseLabel,
     joined: room.joined,
     canJoin: room.canJoin,
+    canSpectate: room.canSpectate,
   }
 }
 
 export function summaryFromState(state: GameState, room: RoomListItem): RoomResultSummary {
+  if (state.gameType !== 'push_stone' && state.summary) return state.summary
   const stats: ParticipantStat[] = state.participantStats ?? []
   return {
     roomId: state.roomId,
     roomName: room.name,
-    rounds: state.round,
+    rounds: state.gameType === 'push_stone' ? state.round : state.completedRounds,
     finishedAt: new Date().toISOString(),
+    balanceMode: state.balanceMode,
     entries: stats.map(entry => ({
       userId: entry.userId,
       userName: entry.name,
@@ -79,7 +89,7 @@ export function summaryFromState(state: GameState, room: RoomListItem): RoomResu
       refillCount: entry.refillCount,
     })),
     totalNet: stats.reduce((sum, entry) => sum + entry.net, 0),
-    frozen: state.phase === 'settled' && state.players.every(player => !player.online),
+    frozen: state.dissolved || state.phase === 'dissolved' || (state.phase === 'settled' && state.players.every(player => !player.online)),
   }
 }
 
@@ -111,17 +121,17 @@ export const api = {
     const response = await request<{ rooms: CloudRoom[] }>('/rooms')
     return response.rooms.map(roomFromCloud)
   },
-  createRoom: async (name: string) => {
-    const response = await request<{ room: CloudRoom; state: GameState }>('/rooms', {
-      method: 'POST', body: JSON.stringify({ name }),
+  createRoom: async (name: string, settings: GameSettings) => {
+    const response = await request<{ room: CloudRoom; state: GameState; role?: RoomRole }>('/rooms', {
+      method: 'POST', body: JSON.stringify({ name, ...settings }),
     })
-    return { room: roomFromCloud(response.room), state: response.state, role: 'player' as RoomRole }
+    return { room: roomFromCloud(response.room), state: response.state, role: response.role ?? 'player' as const }
   },
   joinRoom: async (room: RoomListItem, role: RoomRole) => {
-    const response = await request<{ state: GameState }>('/game/join', {
+    const response = await request<{ state: GameState; role?: RoomRole }>('/game/join', {
       method: 'POST', body: JSON.stringify({ roomId: room.id, role }),
     })
-    return { room, state: response.state }
+    return { room, state: response.state, role: response.role ?? role }
   },
   state: async (roomId?: string) => {
     const query = roomId ? `?roomId=${encodeURIComponent(roomId)}` : ''

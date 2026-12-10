@@ -235,11 +235,53 @@
 }
 
 /* ── 房间调试 ── */
+.player-ui .admin-game-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.player-ui .admin-game-filters button {
+  min-height: 44px;
+  padding: 6px 12px;
+  border: .5px solid var(--hairline);
+  border-radius: 12px;
+  background: transparent;
+  color: var(--text-2);
+  font: 500 14px/1.2 var(--font-ui);
+  cursor: pointer;
+}
+.player-ui .admin-game-filters button[aria-pressed="true"] {
+  background: var(--fill);
+  border-color: var(--glass-border);
+  color: var(--text-1);
+  font-weight: 650;
+}
+.player-ui .admin-game-badge {
+  display: inline-flex;
+  justify-self: start;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  border: .5px solid var(--hairline);
+  border-radius: 999px;
+  color: var(--text-1);
+  font: 600 12px/1.2 var(--font-ui);
+  white-space: nowrap;
+}
+.player-ui .admin-game-badge::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--text-3);
+}
+.player-ui .admin-game-badge[data-game="zhajinhua"]::before { background: var(--warn); }
+.player-ui .admin-game-badge[data-game="niuniu"]::before { background: var(--ok); }
 .player-ui .admin-room-list { display: grid; gap: 12px; }
 .player-ui .admin-room-item {
   width: 100%;
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) repeat(3, auto) 18px;
+  grid-template-columns: minmax(0, 1fr) minmax(78px, auto) minmax(60px, auto) minmax(80px, auto) 18px;
   align-items: center;
   gap: 16px;
   padding: 16px;
@@ -252,6 +294,8 @@
 }
 .player-ui .admin-room-item:active { transform: scale(.99); }
 .player-ui .admin-room-main { min-width: 0; display: grid; gap: 4px; }
+.player-ui .admin-room-name { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.player-ui .admin-room-rules { color: var(--text-2); font-size: 12px; line-height: 1.55; }
 .player-ui .admin-room-main b {
   font: 600 19px/1.25 var(--font-ui);
   color: var(--text-1);
@@ -265,7 +309,7 @@
   font: 12px/1.5 ui-monospace, SFMono-Regular, Consolas, monospace;
 }
 .player-ui .admin-room-facts { display: grid; gap: 3px; }
-.player-ui .admin-room-facts small { color: var(--text-3); font-size: 12px; }
+.player-ui .admin-room-facts small { color: var(--text-2); font-size: 12px; }
 .player-ui .admin-room-facts b {
   color: var(--text-1);
   font: 600 15px/1.2 var(--font-ui);
@@ -285,9 +329,7 @@
 .player-ui .admin-live svg { width: 14px; height: 14px; color: var(--ok); }
 
 .player-ui .admin-room-hero {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
+  display: grid;
   gap: 16px;
   padding: 16px;
 }
@@ -301,7 +343,7 @@
   color: var(--text-3);
   font: 12px/1.5 ui-monospace, SFMono-Regular, Consolas, monospace;
 }
-.player-ui .admin-metrics { display: flex; align-items: stretch; gap: 8px; flex: 0 0 auto; }
+.player-ui .admin-metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(100px, 1fr)); gap: 8px; }
 .player-ui .admin-metrics > span {
   min-width: 72px;
   display: grid;
@@ -310,15 +352,16 @@
   border-radius: 16px;
   background: var(--fill);
 }
-.player-ui .admin-metrics small { color: var(--text-3); font-size: 12px; }
+.player-ui .admin-metrics small { color: var(--text-2); font-size: 12px; }
 .player-ui .admin-metrics b {
   color: var(--text-1);
   font: 600 15px/1.2 var(--font-ui);
   font-variant-numeric: tabular-nums;
 }
 
-.player-ui .admin-debug-grid { display: grid; gap: 12px; }
-.player-ui .admin-block { display: grid; gap: 12px; padding: 16px; }
+.player-ui .admin-debug-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; gap: 12px; }
+.player-ui .admin-block { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; padding: 16px; }
+.player-ui .admin-block-wide { grid-column: 1 / -1; }
 .player-ui .admin-block-head {
   display: flex;
   align-items: center;
@@ -337,6 +380,7 @@
 .player-ui .admin-hand {
   min-width: 0;
   display: grid;
+  align-content: start;
   gap: 10px;
   padding: 12px;
   border-radius: 20px;
@@ -349,16 +393,27 @@
   gap: 8px;
 }
 .player-ui .admin-hand-title b { font: 600 15px/1.2 var(--font-ui); color: var(--text-1); }
-.player-ui .admin-hand-title span { color: var(--text-3); font-size: 12px; }
+.player-ui .admin-hand-title b { min-width: 0; overflow-wrap: anywhere; }
+.player-ui .admin-hand-title span { color: var(--text-2); font-size: 12px; text-align: right; flex-shrink: 0; }
 .player-ui .admin-hand-title span.is-locked { color: var(--warn); font-weight: 600; }
 .player-ui .admin-card-row {
   min-height: 48px;
   display: flex;
-  align-items: center;
+  align-items: start;
   gap: 6px;
   --card-w: 34px;
 }
 .player-ui .admin-card-row em { color: var(--text-3); font-size: 13px; font-style: normal; }
+.player-ui .admin-fifth-card {
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  padding-inline-start: 8px;
+  border-inline-start: .5px solid var(--hairline);
+}
+.player-ui .admin-fifth-card small,
+.player-ui .admin-hand-facts { color: var(--text-2); font-size: 12px; }
+.player-ui .admin-hand-facts { display: flex; flex-wrap: wrap; gap: 5px 12px; }
 .player-ui .admin-combination { display: flex; flex-wrap: wrap; gap: 6px; }
 
 .player-ui .admin-rows { display: grid; }
@@ -370,6 +425,7 @@
   padding: 10px 0;
 }
 .player-ui .admin-row + .admin-row { border-top: .5px solid var(--hairline); }
+.player-ui .admin-row-amount { grid-template-columns: minmax(0, 1fr) auto; }
 .player-ui .admin-row > span { min-width: 0; display: grid; gap: 2px; }
 .player-ui .admin-row b {
   overflow: hidden;
@@ -391,6 +447,13 @@
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
+.player-ui .admin-ledger-summary { display: flex; flex-wrap: wrap; gap: 5px 14px; margin: 0; color: var(--text-2); font-size: 13px; }
+.player-ui .admin-ledger-summary strong { font-variant-numeric: tabular-nums; }
+.player-ui .admin-row-amount small { white-space: normal; }
+.player-ui .admin-block .admin-gain { color: var(--ok); }
+.player-ui .admin-block .admin-loss { color: var(--danger); }
+.player-ui .admin-transactions { border-top: .5px solid var(--hairline); padding-top: 10px; }
+.player-ui .admin-transactions summary { cursor: pointer; color: var(--text-2); font-size: 13px; }
 
 @media (max-width: 640px) {
   .player-ui .admin-invite-card { flex-wrap: wrap; }
@@ -404,14 +467,14 @@
   .player-ui .admin-user-password { grid-column: 1 / -1; }
   .player-ui .admin-user-action { grid-column: 1 / -1; }
   .player-ui .admin-reset-btn { width: 100%; }
-  .player-ui .admin-room-item { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 18px; gap: 12px; }
-  .player-ui .admin-room-item .room-status { grid-column: 1 / -1; justify-self: start; }
-  .player-ui .admin-room-main { grid-column: 1 / -1; }
+  .player-ui .admin-room-item { grid-template-columns: repeat(3, minmax(0, 1fr)) 18px; gap: 8px; }
+  .player-ui .admin-room-main { grid-column: 1 / 4; }
   .player-ui .admin-room-facts { padding-top: 8px; border-top: .5px solid var(--hairline); }
-  .player-ui .admin-room-chevron { grid-column: 3; grid-row: 3; align-self: center; }
-  .player-ui .admin-room-hero { display: grid; }
-  .player-ui .admin-metrics { width: 100%; }
-  .player-ui .admin-metrics > span { min-width: 0; flex: 1 1 0; padding: 8px 10px; }
+  .player-ui .admin-room-facts b { font-size: 13px; white-space: normal; overflow-wrap: anywhere; }
+  .player-ui .admin-room-chevron { grid-column: 4; grid-row: 1; }
+  .player-ui .admin-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .player-ui .admin-metrics > span { min-width: 0; padding: 8px 10px; }
+  .player-ui .admin-debug-grid { grid-template-columns: minmax(0, 1fr); }
   .player-ui .admin-hand-grid { grid-template-columns: minmax(0, 1fr); }
   .player-ui .admin-title b { font-size: 20px; }
 }

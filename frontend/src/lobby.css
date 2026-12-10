@@ -75,8 +75,9 @@
   gap: 10px;
   padding: 2px;
 }
-.player-ui .lobby-title b {
+.player-ui .lobby-title h1 {
   display: block;
+  margin: 0;
   font: 700 24px/1.15 var(--font-ui);
   letter-spacing: .02em;
   color: var(--text-1);

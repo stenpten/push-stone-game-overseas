@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { getStore } from '@edgeone/pages-blob';
+import { normalizeRoomMetadata } from './modes/registry.js';
 import { seed } from './seed.js';
 
 const STATE_PREFIX = 'state/';
@@ -56,6 +57,7 @@ export async function mutateState(mutator, store = dataStore(), initialCurrent) 
     const nextState = structuredClone(current.state);
     const result = await mutator(nextState, current);
     if (result === NO_COMMIT) return { state: current.state, result, key: current.key, version: current.version, committed: false };
+    for (const room of Object.values(nextState.rooms ?? {})) normalizeRoomMetadata(room);
     const nextKey = stateKey(current.version + 1);
     const commitId = randomUUID();
     nextState.commitId = commitId;

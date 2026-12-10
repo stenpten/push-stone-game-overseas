@@ -1,11 +1,12 @@
-import type { Card, GameState, GateId, Suit } from './types'
+import type { Card, GateId, PushStoneState, Suit } from './types'
 
 const card = (rank: number, suit: Suit): Card => ({ id: `${suit}-${rank}`, rank, suit })
 const bets = (gate: GateId) => gate === 'heaven'
   ? [{ playerId: 'u2', playerName: '陈远', gate, amount: 300 }, { playerId: 'u3', playerName: '周宁', gate, amount: 200 }]
   : gate === 'exit' ? [{ playerId: 'u1', playerName: '沈知行', gate, amount: 500 }] : []
 
-export const demoState: GameState = {
+export const demoState: PushStoneState = {
+  gameType: 'push_stone', config: {}, maxPlayers: 20, balanceMode: 'room-v2',
   roomId: 'friends-table', round: 18, phase: 'dealing', phaseLabel: '分轮发牌', countdown: 16,
   players: [
     { id: 'u1', name: '沈知行', beans: 0, online: true, isSelf: true },

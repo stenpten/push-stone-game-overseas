@@ -1,0 +1,215 @@
+.player-ui .room-filters,
+.player-ui .game-mode-picker > div {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 3px;
+  padding: 3px;
+  border-radius: 16px;
+  background: var(--fill);
+}
+
+.player-ui .room-filters button,
+.player-ui .game-mode-picker span {
+  display: grid;
+  place-items: center;
+  min-height: 42px;
+  padding: 4px 2px;
+  border: 0;
+  border-radius: 13px;
+  background: transparent;
+  color: var(--text-2);
+  cursor: pointer;
+  font: 550 14px/1.2 var(--font-ui);
+  white-space: nowrap;
+}
+
+.player-ui .room-filters button[aria-pressed="true"],
+.player-ui .game-mode-picker input:checked + span {
+  background: var(--segment-active);
+  color: var(--text-1);
+}
+
+.player-ui .game-mode-picker,
+.player-ui .mode-bet-options {
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.player-ui .game-mode-picker legend,
+.player-ui .mode-bet-options legend,
+.player-ui .create-room-sheet .field > span {
+  color: var(--text-1);
+  font-size: 13px;
+}
+.player-ui .game-mode-picker legend,
+.player-ui .mode-bet-options legend { margin-bottom: 5px; }
+
+.player-ui .game-mode-picker label { position: relative; }
+.player-ui .game-mode-picker input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+
+.player-ui .game-mode-picker input:focus-visible + span,
+.player-ui .room-filters button:focus-visible,
+.player-ui .table-rules-button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.player-ui .room-card-badges { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.player-ui .room-mode {
+  padding: 4px 9px;
+  border-radius: 999px;
+  background: var(--fill);
+  color: var(--text-1);
+  font-size: 12px;
+  font-weight: 600;
+}
+.player-ui .room-rule-summary {
+  margin: 0;
+  color: var(--text-1);
+  font-size: 13px;
+  line-height: 1.45;
+  font-variant-numeric: tabular-nums;
+}
+
+.player-ui .game-dialog {
+  position: fixed;
+  inset: auto 0 0;
+  width: min(520px, 100%);
+  max-width: 100%;
+  max-height: 100dvh;
+  margin: 0 auto;
+  padding: 0;
+  overflow: visible;
+  border: 0;
+  background: transparent;
+  color: var(--text-1);
+}
+
+.player-ui .game-dialog::backdrop {
+  background: var(--scrim);
+  backdrop-filter: blur(6px); /* taste-skill-ignore: themed modal backdrop */
+}
+
+.player-ui .game-dialog .bottom-sheet {
+  width: 100%;
+  max-height: calc(100dvh - max(16px, env(safe-area-inset-top)));
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+
+.player-ui .mode-fields { display: grid; gap: 10px; }
+.player-ui .mode-form-error { margin: 0; color: var(--danger); font-size: 14px; }
+.player-ui .mode-limit { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 12px; }
+.player-ui .mode-number input { min-width: 0; }
+.player-ui .mode-number input:disabled { opacity: .45; }
+.player-ui .mode-number select {
+  min-height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--fill-border);
+  border-radius: 14px;
+  background: var(--fill);
+  color: var(--text-1);
+  font: inherit;
+}
+.player-ui[data-theme="dark"] .mode-number select,
+.player-ui[data-theme="emerald"] .mode-number select { color-scheme: dark; }
+.player-ui .mode-toggle,
+.player-ui .mode-bet-options label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  color: var(--text-1);
+  font-size: 14px;
+  cursor: pointer;
+}
+.player-ui .mode-toggle input,
+.player-ui .mode-bet-options input { margin: 0; width: 17px; height: 17px; accent-color: var(--accent); }
+.player-ui .mode-bet-options label { display: inline-flex; margin-inline-end: 16px; }
+
+.player-ui .table-rules-button {
+  flex: 0 0 auto;
+  min-height: 38px;
+  padding: 0 11px;
+  border: 0;
+  border-radius: 999px;
+  background: var(--fill);
+  color: var(--text-1);
+  font: 600 13px/1 var(--font-ui);
+  cursor: pointer;
+}
+.player-ui .table-rules-button:hover { background: var(--segment-active); }
+
+.player-ui .rules-dialog { width: min(620px, 100%); }
+.player-ui .rules-sheet { padding: 14px clamp(16px, 4vw, 30px) max(22px, env(safe-area-inset-bottom)); }
+.player-ui .rules-body { display: grid; gap: 9px; line-height: 1.6; font-size: 14px; }
+.player-ui .rules-body h3 { margin: 9px 0 0; font-size: 16px; }
+.player-ui .rules-body p { margin: 0; color: var(--text-1); }
+.player-ui .rule-badges { display: flex; flex-wrap: wrap; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.player-ui .rule-badges li { padding: 4px 9px; border-radius: 999px; background: var(--fill); font-size: 13px; }
+.player-ui .rules-table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.player-ui .rules-table th,
+.player-ui .rules-table td { padding: 7px 8px; border-bottom: 1px solid var(--hairline); text-align: left; }
+.player-ui .rules-table thead { background: var(--fill); }
+.player-ui .rules-table tbody th { font-weight: 550; }
+.player-ui .rules-formula { padding: 10px 12px; border-radius: 12px; background: var(--fill); font-weight: 650; }
+.player-ui .round-results { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.player-ui .round-results li { display: flex; justify-content: space-between; gap: 10px; font-size: 14px; }
+
+.player-ui .playing-card.folded { opacity: .52; filter: saturate(.35); }
+.player-ui .playing-card.highlighted { outline: 2px solid var(--accent); outline-offset: 2px; }
+.player-ui .playing-card.lifted { translate: 0 -5px; transition: translate 150ms ease-out; }
+
+.player-ui .landscape-prompt { display: none; }
+.player-ui .mode-waiting { width: min(100%, 1040px); margin-inline: auto; }
+.player-ui .mode-room { display: grid; gap: 10px; padding: clamp(16px, 3vw, 28px); }
+.player-ui .mode-room h1 { margin: 0; font-size: 23px; }
+.player-ui .mode-room h2 { margin: 4px 0 0; font-size: 16px; }
+.player-ui .mode-room p { margin: 0; color: var(--text-2); }
+.player-ui .mode-member-list { display: flex; flex-wrap: wrap; gap: 7px; padding: 0; margin: 0; list-style: none; }
+.player-ui .mode-member-list li { padding: 6px 10px; border-radius: 10px; background: var(--fill); }
+.player-ui .mode-room button { justify-self: start; }
+
+@media (orientation: portrait) and (max-width: 767px), (orientation: portrait) and (pointer: coarse) {
+  .player-ui .landscape-content { display: none; }
+  .player-ui .landscape-prompt {
+    min-height: 100dvh;
+    padding: 24px;
+    display: grid;
+    place-content: center;
+    justify-items: center;
+    gap: 12px;
+    text-align: center;
+    animation: fade-in 220ms ease-out;
+  }
+  .player-ui .landscape-prompt h2,
+  .player-ui .landscape-prompt p { margin: 0; }
+  .player-ui .landscape-prompt p { color: var(--text-2); }
+  .player-ui .landscape-icon { display: flex; align-items: center; gap: 6px; color: var(--accent); }
+  .player-ui .landscape-icon svg:first-child { width: 36px; height: 36px; animation: landscape-rotate 700ms var(--ease-glass) both; }
+}
+
+@keyframes landscape-rotate {
+  from { rotate: 0deg; }
+  to { rotate: 90deg; }
+}
+
+@media (max-width: 380px) {
+  .player-ui .table-topbar .top-actions { gap: 5px; }
+  .player-ui .table-rules-button { padding-inline: 8px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .player-ui .landscape-prompt,
+  .player-ui .landscape-icon svg:first-child { animation: none; }
+  .player-ui .landscape-icon svg:first-child { rotate: 90deg; }
+  .player-ui .playing-card.lifted { transition: none; }
+}

@@ -1,11 +1,16 @@
-import type { Card, Suit } from '../types'
+import type { CardView, Suit } from '../types'
 
 const suitNames: Record<Suit, string> = { spade: '黑桃', heart: '红桃', club: '梅花', diamond: '方块' }
+const rankLabels: Record<number, string> = { 1: 'A', 11: 'J', 12: 'Q', 13: 'K' }
 
 interface PlayingCardProps {
-  card: Card
+  card: CardView
+  hidden?: boolean
   compact?: boolean
   selected?: boolean
+  folded?: boolean
+  highlighted?: boolean
+  lifted?: boolean
   onClick?: () => void
 }
 
@@ -43,26 +48,29 @@ function SuitGlyph({ suit }: { suit: Suit }) {
 }
 
 /** 苹果瓷釉卡牌：左上角数字 + 居中单枚几何花色；背面为拉丝钛金属。 */
-export function PlayingCard({ card, compact = false, selected = false, onClick }: PlayingCardProps) {
-  if (card.hidden) {
-    return <div className={`playing-card card-back ${compact ? 'compact' : ''}`} role="img" aria-label="未公开的牌" />
+export function PlayingCard({ card, hidden, compact, selected, folded, highlighted, lifted, onClick }: PlayingCardProps) {
+  const states = [compact && 'compact', folded && 'folded', highlighted && !folded && 'highlighted', lifted && !folded && 'lifted'].filter(Boolean).join(' ')
+  if (hidden || card.hidden || card.suit === undefined) {
+    return <div className={`playing-card card-back ${states}`} role="img" aria-label={folded ? '已弃牌' : '未公开的牌'} />
   }
 
   const red = card.suit === 'heart' || card.suit === 'diamond'
-  const className = `playing-card ${red ? 'red' : 'black'} ${compact ? 'compact' : ''} ${selected ? 'selected' : ''}`
+  const rank = rankLabels[card.rank] ?? String(card.rank)
+  const label = `${suitNames[card.suit]} ${rank}`
+  const className = `playing-card ${red ? 'red' : 'black'} ${states} ${selected ? 'selected' : ''}`
   const content = (
     <>
-      <span className="card-rank">{card.rank}</span>
+      <span className="card-rank">{rank}</span>
       <span className="card-suit"><SuitGlyph suit={card.suit} /></span>
     </>
   )
 
-  if (onClick) {
+  if (onClick && !folded) {
     return (
       <button
         type="button"
         className={`${className} selectable-card`}
-        aria-label={`${suitNames[card.suit]} ${card.rank}${selected ? '，已选择，点击取消' : '，点击选择'}`}
+        aria-label={`${label}${selected ? '，已选择，点击取消' : '，点击选择'}`}
         aria-pressed={selected}
         onClick={onClick}
       >
@@ -71,5 +79,5 @@ export function PlayingCard({ card, compact = false, selected = false, onClick }
     )
   }
 
-  return <div className={className} role="img" aria-label={`${suitNames[card.suit]} ${card.rank}`}>{content}</div>
+  return <div className={className} role="img" aria-label={folded ? `${label}，已弃牌` : label}>{content}</div>
 }

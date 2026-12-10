@@ -1,8 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { LoaderCircle, Plus, RefreshCw, UserRound, X } from 'lucide-react'
 import { api } from '../services/api'
-import type { AuthUser, GameState, RoomListItem, RoomResultSummary, RoomRole } from '../types'
+import type { AuthUser, GameState, GameType, RoomListItem, RoomResultSummary, RoomRole } from '../types'
+import { gameLabels, gameTypes, roomRuleSummary } from '../lib/gameModes'
+import { GameDialog } from './GameDialog'
 import { MusicToggle } from './MusicControl'
+import { readRoomSettings, RoomRuleFields } from './RoomRuleFields'
 import { ThemeToggle, type Theme } from './ThemeToggle'
 
 interface Props {
@@ -25,6 +28,9 @@ export function LobbyScreen({ user, onEnter, onRename, onLogout, toast, theme, o
   const [loading, setLoading] = useState(true)
   const [refreshing, setRefreshing] = useState(false)
   const [createOpen, setCreateOpen] = useState(false)
+  const [createError, setCreateError] = useState('')
+  const [gameType, setGameType] = useState<GameType>('push_stone')
+  const [filter, setFilter] = useState<GameType | 'all'>('all')
   const [roomName, setRoomName] = useState(`${user.name}的牌桌`)
   const [busy, setBusy] = useState('')
   const roomRequestRef = useRef<Promise<void> | null>(null)
@@ -89,21 +95,23 @@ export function LobbyScreen({ user, onEnter, onRename, onLogout, toast, theme, o
     }
   }, [loadRooms])
 
-  const liveRooms = useMemo(() => rooms.filter(room => room.status !== 'finished'), [rooms])
+  const liveRooms = useMemo(() => rooms.filter(room => room.status !== 'finished' && (filter === 'all' || room.gameType === filter)), [rooms, filter])
   const finishedRooms = useMemo(() => rooms.filter(room => room.status === 'finished'), [rooms])
 
-  async function createRoom(event: FormEvent) {
+  async function createRoom(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     const name = roomName.trim()
     if (!name || busy) return
+    const settings = readRoomSettings(gameType, event.currentTarget)
+    setCreateError('')
     setBusy('create')
     try {
-      const result = await api.createRoom(name)
+      const result = await api.createRoom(name, settings)
       if (!mountedRef.current) return
       setCreateOpen(false)
-      onEnter(result.room, 'player', result.state)
+      onEnter(result.room, result.role, result.state)
     } catch (reason) {
-      if (mountedRef.current) toast(reason instanceof Error ? reason.message : '创建房间失败')
+      if (mountedRef.current) setCreateError(reason instanceof Error ? reason.message : '创建房间失败')
     } finally {
       if (mountedRef.current) setBusy('')
     }
@@ -135,7 +143,7 @@ export function LobbyScreen({ user, onEnter, onRename, onLogout, toast, theme, o
     setBusy(`${room.id}-${role}`)
     try {
       const result = await api.joinRoom(room, role)
-      if (mountedRef.current) onEnter(result.room, role, result.state)
+      if (mountedRef.current) onEnter(result.room, result.role, result.state)
     } catch (reason) {
       if (mountedRef.current) toast(reason instanceof Error ? reason.message : '进入房间失败')
     } finally {
@@ -147,7 +155,7 @@ export function LobbyScreen({ user, onEnter, onRename, onLogout, toast, theme, o
     <main className="lobby-screen">
       <header className="lobby-topbar">
         <div className="lobby-title">
-          <b>推大十</b>
+          <h1>推大十</h1>
           <small>好友大厅</small>
         </div>
         <div className="top-actions">
@@ -167,7 +175,7 @@ export function LobbyScreen({ user, onEnter, onRename, onLogout, toast, theme, o
 
       <div className="lobby-body">
         <section className="glass-island create-island">
-          <button type="button" className="primary-capsule" onClick={() => setCreateOpen(true)}>
+          <button type="button" className="primary-capsule" onClick={() => { setGameType('push_stone'); setCreateError(''); setCreateOpen(true) }}>
             <Plus />
             创建房间
           </button>
@@ -187,35 +195,46 @@ export function LobbyScreen({ user, onEnter, onRename, onLogout, toast, theme, o
             </button>
           </header>
 
+          <div className="room-filters" role="group" aria-label="筛选房间玩法">
+            <button type="button" aria-pressed={filter === 'all'} onClick={() => setFilter('all')}>全部</button>
+            {gameTypes.map(type => (
+              <button type="button" key={type} aria-pressed={filter === type} onClick={() => setFilter(type)}>{gameLabels[type]}</button>
+            ))}
+          </div>
+
           {loading ? (
             <div className="glass-island lobby-empty"><LoaderCircle className="spinning" /></div>
           ) : liveRooms.length === 0 ? (
-            <div className="glass-island lobby-empty"><span>暂无房间</span></div>
+            <div className="glass-island lobby-empty"><span>{filter === 'all' ? '暂无房间' : `暂无${gameLabels[filter]}房间`}</span></div>
           ) : (
             <div className="room-list">
               {liveRooms.map(room => (
                 <article className="glass-island room-card" key={room.id}>
                   <header>
-                    <span className={`room-status ${room.status}`}>{statusLabels[room.status]}</span>
+                    <div className="room-card-badges">
+                      <span className="room-mode">{gameLabels[room.gameType]}</span>
+                      <span className={`room-status ${room.status}`}>{statusLabels[room.status]}</span>
+                    </div>
                     <small>第 {room.round} 局</small>
                   </header>
                   <h3>{room.name}</h3>
                   <p className="room-meta">
-                    庄家 · {room.host.name} · 参与 {room.playerCount}/{room.maxUsers} · 旁观 {room.spectatorCount}
+                    {room.gameType === 'push_stone' ? '庄家' : '房主'} · {room.host.name} · 参战 {room.playerCount}/{room.maxPlayers} · 旁观 {room.spectatorCount}
                   </p>
+                  <p className="room-rule-summary">{roomRuleSummary(room).join(' · ')}</p>
                   <footer>
                     <button
                       type="button"
                       className="primary-capsule"
-                      disabled={Boolean(busy) || room.status === 'finished' || room.playerCount >= room.maxUsers}
+                      disabled={Boolean(busy) || (!room.joined && (room.canJoin === false || room.playerCount >= room.maxPlayers))}
                       onClick={() => void join(room, 'player')}
                     >
-                      参与下注
+                      {room.gameType === 'push_stone' ? '参与下注' : '进入牌桌'}
                     </button>
                     <button
                       type="button"
                       className="secondary-capsule"
-                      disabled={Boolean(busy) || room.status === 'finished'}
+                      disabled={Boolean(busy) || (!room.joined && room.canSpectate === false)}
                       onClick={() => void join(room, 'spectator')}
                     >
                       旁观
@@ -245,29 +264,43 @@ export function LobbyScreen({ user, onEnter, onRename, onLogout, toast, theme, o
       </div>
 
       {createOpen && (
-        <div className="sheet-scrim" role="presentation" onClick={() => setCreateOpen(false)}>
-          <form className="bottom-sheet" onSubmit={createRoom} onClick={event => event.stopPropagation()}>
+        <GameDialog titleId="create-room-title" onClose={() => setCreateOpen(false)}>
+          <form className="bottom-sheet create-room-sheet" onSubmit={createRoom}>
             <div className="sheet-grabber" />
             <header className="sheet-head">
-              <h2>创建房间</h2>
+              <h2 id="create-room-title">创建房间</h2>
               <button type="button" className="glass-circle" aria-label="关闭" onClick={() => setCreateOpen(false)}><X /></button>
             </header>
+            <fieldset className="game-mode-picker">
+              <legend>选择玩法</legend>
+              <div>
+                {gameTypes.map(type => (
+                  <label key={type}>
+                    <input type="radio" name="gameType" checked={gameType === type} onChange={() => setGameType(type)} />
+                    <span>{gameLabels[type]}</span>
+                  </label>
+                ))}
+              </div>
+            </fieldset>
             <label className="field">
               <span>房间名称</span>
               <input
                 autoFocus
-                maxLength={20}
+                minLength={2}
+                maxLength={24}
                 value={roomName}
                 onChange={event => setRoomName(event.target.value)}
                 placeholder="例如：周末好友局"
                 required
               />
             </label>
+            <RoomRuleFields key={gameType} gameType={gameType} />
+            {createError && <p className="mode-form-error" role="alert">{createError}</p>}
             <button type="submit" className="primary-capsule" disabled={busy === 'create'}>
               {busy === 'create' ? '正在创建…' : '创建并入桌'}
             </button>
           </form>
-        </div>
+        </GameDialog>
       )}
 
       {accountOpen && (
@@ -338,7 +371,8 @@ export function ResultSummary({ summary, onClose }: { summary: RoomResultSummary
                   <span className="result-player-copy">
                     <b>{entry.userName}</b>
                     <small>
-                      {entry.role === 'spectator' ? '旁观' : '参与'} {entry.roundsPlayed} 局 · 本金 {entry.totalPrincipal.toLocaleString()} · 余额 {entry.finalBalance.toLocaleString()} · 补领 {entry.refillCount} 次
+                      {entry.role === 'spectator' ? '旁观' : '参与'} {entry.roundsPlayed} 局
+                      {summary.balanceMode !== 'ledger-zero' && ` · 本金 ${entry.totalPrincipal.toLocaleString()} · 余额 ${entry.finalBalance.toLocaleString()} · 补领 ${entry.refillCount} 次`}
                     </small>
                   </span>
                 </span>

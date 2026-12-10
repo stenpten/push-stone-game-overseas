@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { afterEach, describe, it } from 'node:test';
 import { createDatabase } from '../src/db.js';
 import { createApp } from '../src/server.js';
+import { createSession } from '../src/auth.js';
+import { RoomManager } from '../src/game/roomManager.js';
 
 const resources: Array<() => void> = [];
 afterEach(() => {
@@ -67,5 +69,69 @@ describe('认证 HTTP API', () => {
     const logout = await fetch(`${base}/api/auth/logout`, { method: 'POST', headers: { cookie } });
     assert.equal(logout.status, 204);
     assert.equal((await fetch(`${base}/api/auth/me`, { headers: { cookie } })).status, 401);
+  });
+});
+
+describe('本地多房间 HTTP API', () => {
+  it('隔离玩法、房内余额与幂等记录，并从 SQLite 恢复配置', async () => {
+    const { base, db } = await start();
+    const players = Array.from({ length: 12 }, (_, index) => {
+      const username = `测试玩家${index + 1}`;
+      const id = Number(db.prepare('INSERT INTO users(username,password_hash,balance) VALUES (?,?,?)')
+        .run(username, 'unused', 1000).lastInsertRowid);
+      return { id, username, balance: 1000, token: createSession(db, id) };
+    });
+    const call = async (index: number, path: string, input?: object, status = 200) => {
+      const response = await fetch(`${base}/api${path}`, {
+        method: input ? 'POST' : 'GET',
+        headers: { Authorization: `Bearer ${players[index]!.token}`, 'Content-Type': 'application/json' },
+        body: input ? JSON.stringify(input) : undefined,
+      });
+      const data = await response.json();
+      assert.equal(response.status, status, JSON.stringify(data));
+      return data;
+    };
+
+    const push = await call(0, '/rooms', { name: '推大十房间' }, 201);
+    const zjh = await call(1, '/rooms', { name: '炸金花房间', gameType: 'zhajinhua', config: { maxRounds: 5 } }, 201);
+    const nn = await call(2, '/rooms', { name: '抢庄牛牛房间', gameType: 'niuniu', config: { betMultipliers: [1, 2, 4, 8] } }, 201);
+    await call(3, '/rooms', { gameType: 'niuniu', config: { maxGrabMultiplier: 5 } }, 400);
+    await call(3, `/game/state?roomId=${push.room.id}`, undefined, 403);
+    assert.deepEqual(zjh.room.config, {
+      baseScore: 2, maxSingleBet: null, maxRounds: 5, enableDiLong: false, special235BeatsLeopard: true, bonusAmount: 10,
+    });
+    assert.deepEqual(nn.room.config.betMultipliers, [1, 2, 4, 8]);
+    assert.equal(nn.state.players[0].beans, 0);
+    assert.equal(push.room.maxPlayers, 20);
+
+    const action = (index: number, roomId: string, type: string, requestId: string, payload?: object, status = 200) =>
+      call(index, '/game/action', { roomId, type, requestId, payload }, status);
+    const pushId = push.room.id;
+    const joined = await call(3, '/game/join', { roomId: pushId, role: 'player' });
+    assert.equal(joined.state.players.find((member: { isSelf: boolean }) => member.isSelf).beans, 10000);
+    await action(0, pushId, 'START_GAME', 'start');
+    await action(0, pushId, 'SET_LIMIT', 'limit', { limit: 10000 });
+    await Promise.all([
+      action(3, pushId, 'PLACE_BET', 'same-bet', { gate: 'heaven', amount: 1000 }),
+      action(3, pushId, 'PLACE_BET', 'same-bet', { gate: 'heaven', amount: 1000 }),
+    ]);
+    assert.equal((await call(3, `/game/state?roomId=${pushId}`)).state.accepted, 1000);
+    assert.equal((db.prepare('SELECT balance FROM users WHERE id=?').get(players[3]!.id) as { balance: number }).balance, 1000);
+
+    await action(2, nn.room.id, 'START_GAME', 'start', undefined, 409);
+    for (let index = 3; index < 12; index += 1) await call(index, '/game/join', { roomId: nn.room.id, role: 'player' });
+    assert.equal((await call(0, '/game/join', { roomId: nn.room.id, role: 'player' })).role, 'spectator');
+    const restored = new RoomManager(db);
+    const restoredNn = restored.list(players[2]!.id).find(room => room.id === nn.room.id)!;
+    assert.equal(restoredNn.playerCount, 10);
+    assert.equal(restoredNn.spectatorCount, 1);
+    assert.deepEqual(restoredNn.config, nn.room.config);
+    assert.equal(restored.engine(pushId).snapshot().totalBet, 1000);
+
+    const closed = await action(2, nn.room.id, 'DISSOLVE_ROOM', 'dissolve');
+    assert.equal(closed.state.phase, 'dissolved');
+    assert.equal(closed.state.participantStats.length, 10);
+    assert.equal((await action(2, nn.room.id, 'DISSOLVE_ROOM', 'dissolve')).state.phase, 'dissolved');
+    assert.ok(!(await call(0, '/rooms')).rooms.some((room: { id: string }) => room.id === nn.room.id));
   });
 });

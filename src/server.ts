@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import express from 'express';
+import express, { type Request, type RequestHandler, type Response } from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
 import rateLimit from 'express-rate-limit';
@@ -11,15 +11,16 @@ import { Server } from 'socket.io';
 import { authMiddleware } from './auth.js';
 import { createDatabase, getDatabasePath, getInviteCodeInfo, type GameDatabase } from './db.js';
 import { createAuthRouter } from './routes/auth.js';
-import { GameEngine } from './game/engine.js';
-import { toClientState } from './game/view.js';
+import { ZodError } from 'zod';
+import { RoomManager } from './game/roomManager.js';
+import { joinRole, readAction, requestRoomId, RoomError } from './game/roomTypes.js';
 import { configureSocket } from './socket/index.js';
 
 export function createApp(options: { db?: GameDatabase } = {}) {
   const app = express();
   const httpServer = createServer(app);
   const db = options.db ?? createDatabase();
-  const engine = new GameEngine(db);
+  const rooms = new RoomManager(db);
   const configuredOrigins = process.env.CORS_ORIGIN?.split(',').map((value) => value.trim()).filter(Boolean);
   const origin = configuredOrigins?.length ? configuredOrigins : true;
 
@@ -29,11 +30,33 @@ export function createApp(options: { db?: GameDatabase } = {}) {
   app.use(express.json({ limit: '64kb' }));
   app.use('/api/auth', rateLimit({ windowMs: 15 * 60_000, limit: 60, standardHeaders: true, legacyHeaders: false }), createAuthRouter(db));
   app.get('/api/health', (_req, res) => res.json({ ok: true, storage: 'local-sqlite' }));
-  app.get('/api/game/state', authMiddleware(db), (req, res) => {
-    res.json(toClientState(engine.publicState(req.user!.id), req.user!.id, db));
-  });
+  const io = new Server(httpServer, { cors: { origin, credentials: true }, transports: ['websocket', 'polling'] });
+  const realtime = configureSocket(io, db, rooms);
+  const auth = authMiddleware(db);
+  app.get('/api/rooms', auth, roomRoute((req, res) => res.json({ rooms: rooms.list(req.user!.id) })));
+  app.post('/api/rooms', auth, roomRoute(async (req, res) => {
+    res.status(201).json(await rooms.create(req.user!, req.body ?? {}));
+  }));
+  app.post('/api/game/join', auth, roomRoute(async (req, res) => {
+    const id = requestRoomId(req.body?.roomId ?? req.query.roomId);
+    const result = await rooms.join(id, req.user!, joinRole(req.body?.role));
+    realtime.broadcast(id);
+    res.json(result);
+  }));
+  app.get('/api/game/state', auth, roomRoute(async (req, res) => {
+    const id = requestRoomId(req.query.roomId);
+    if (await rooms.refresh(id, req.user!.id)) realtime.broadcast(id);
+    const state = rooms.view(id, req.user!.id);
+    res.json(req.query.roomId === undefined ? state : { state });
+  }));
+  app.post('/api/game/action', auth, roomRoute(async (req, res) => {
+    const id = requestRoomId(req.body?.roomId ?? req.query.roomId);
+    const result = await rooms.action(id, req.user!, readAction(req.body, true), realtime.broadcast);
+    realtime.broadcast(id);
+    res.json(result);
+  }));
 
-  const publicDir = resolve(process.env.FRONTEND_DIST ?? './frontend/build-landscape-v3');
+  const publicDir = resolve(process.env.FRONTEND_DIST ?? (existsSync('./frontend/dist/index.html') ? './frontend/dist' : './frontend/build-landscape-v3'));
   app.use(express.static(publicDir, {
     index: false,
     maxAge: '7d',
@@ -49,11 +72,21 @@ export function createApp(options: { db?: GameDatabase } = {}) {
   });
   app.use((_req, res) => res.status(404).json({ error: '接口或静态页面不存在' }));
 
-  const io = new Server(httpServer, { cors: { origin, credentials: true }, transports: ['websocket', 'polling'] });
-  const stopSocketTimer = configureSocket(io, db, engine);
-  return { app, httpServer, io, db, engine, close: () => { stopSocketTimer(); io.close(); db.close(); } };
+  return { app, httpServer, io, db, rooms, engine: rooms.legacyEngine, close: () => { realtime.stop(); io.close(); db.close(); } };
 }
 
+function roomRoute(handler: (req: Request, res: Response) => unknown | Promise<unknown>): RequestHandler {
+  return async (req, res) => {
+    res.set('Cache-Control', 'no-store');
+    try {
+      await handler(req, res);
+    } catch (error) {
+      const status = error instanceof RoomError ? error.status : 400;
+      const message = error instanceof ZodError ? '游戏操作参数无效' : error instanceof Error ? error.message : '游戏操作失败';
+      res.status(status).json({ error: message });
+    }
+  };
+}
 function main(): void {
   const service = createApp();
   const port = Number(process.env.PORT ?? 3000);

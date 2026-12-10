@@ -7,7 +7,7 @@ import {
   publicAdminUsers, requestAdminToken, validateAdminCredentials,
 } from '../_shared/admin.js';
 import { publicAdminRoomDetail, publicAdminRooms } from '../_shared/adminRooms.js';
-import { applyActionOnce, createRoom, ensureRooms, joinGame, listRooms, refreshPresence, runDueTimeouts, toClientState } from '../_shared/engine.js';
+import { applyActionOnce, createRoom, ensureRooms, joinGame, listRooms, refreshPresence, runDueTimeouts, toClientState } from '../_shared/roomManager.js';
 import { createBlankState } from '../_shared/seed.js';
 import {
   clearPlayerSessions, createAdminSession, createSession, dataStore, deleteAdminLoginAttempt, deleteAdminSession, deleteSession,
@@ -108,7 +108,7 @@ async function adminRoomDetail(request, path) {
       action: 'room_debug_viewed',
       roomId,
       createdAt: viewedAt,
-      metadata: { round: room.round, phase: room.phase, stateVersion: version },
+      metadata: { gameType: room.gameType, round: room.round, phase: room.phase, stateVersion: version },
     });
   }
   return json({ room, stateVersion: version, syncedAt: viewedAt });
@@ -268,7 +268,7 @@ async function roomCreate(request) {
   const input = await bodyJSON(request);
   const { store, user, current } = await authenticate(request);
   const now = Date.now();
-  const { state, result: room } = await mutateState((next) => createRoom(next, requiredUser(next, user.id), input?.name, now), store, current);
+  const { state, result: room } = await mutateState((next) => createRoom(next, requiredUser(next, user.id), input?.name, now, { gameType: input?.gameType, config: input?.config }), store, current);
   return json({ room: listRooms(state, user.id).find((candidate) => candidate.id === room.roomId), state: toClientState(state, user.id, now, room.roomId) }, 201);
 }
 
@@ -276,7 +276,11 @@ async function gameState(request) {
   const { store, user, current } = await authenticate(request);
   const now = Date.now();
   const roomId = requestRoomId(request);
-  const { state } = await mutateState((next) => runDueTimeouts(next, now, roomId) ? undefined : NO_COMMIT, store, current);
+  const { state } = await mutateState((next) => {
+    const presence = next.rooms?.[roomId]?.balanceMode === 'ledger-zero' && refreshPresence(next, user.id, now, roomId);
+    const advanced = runDueTimeouts(next, now, roomId);
+    return presence || advanced ? undefined : NO_COMMIT;
+  }, store, current);
   return json({ state: toClientState(state, user.id, now, roomId) });
 }
 
@@ -286,25 +290,37 @@ async function gameJoin(request) {
   const now = Date.now();
   const roomId = validRoomId(input?.roomId ?? requestRoomId(request));
   const { state } = await mutateState((next) => {
+    if (next.rooms?.[roomId]?.balanceMode === 'ledger-zero') refreshPresence(next, user.id, now, roomId);
     runDueTimeouts(next, now, roomId);
     const currentUser = requiredUser(next, user.id);
     joinGame(next, currentUser, now, roomId, input?.role);
+    if (next.rooms[roomId].balanceMode === 'ledger-zero') runDueTimeouts(next, now, roomId);
   }, store, current);
-  return json({ state: toClientState(state, user.id, now, roomId) });
+  return json({ role: state.rooms[roomId].players[user.id].role, state: toClientState(state, user.id, now, roomId) });
 }
 
 async function gameAction(request) {
   const action = await bodyJSON(request);
   const { store, user, current } = await authenticate(request);
   const now = Date.now();
-  const roomId = validRoomId(action.roomId ?? requestRoomId(request));
-  const { state } = await mutateState((next) => {
-    runDueTimeouts(next, now, roomId);
-    refreshPresence(next, user.id, now, roomId);
+  const roomId = validRoomId(action?.roomId ?? requestRoomId(request));
+  const { state, result } = await mutateState((next) => {
+    const ledgerRoom = next.rooms?.[roomId]?.balanceMode === 'ledger-zero';
+    const presence = ledgerRoom && refreshPresence(next, user.id, now, roomId);
+    const advanced = runDueTimeouts(next, now, roomId);
+    if (!ledgerRoom) refreshPresence(next, user.id, now, roomId);
     const currentUser = requiredUser(next, user.id);
-    applyActionOnce(next, currentUser, action, now, roomId);
+    try {
+      const applied = applyActionOnce(next, currentUser, action, now, roomId);
+      if (!applied && !advanced && !presence) return NO_COMMIT;
+    } catch (error) {
+      // Keep a deadline transition even when it invalidates the incoming action.
+      if (ledgerRoom && (advanced || presence) && error?.status >= 400 && error.status < 500) return error;
+      throw error;
+    }
   }, store, current);
-  return json({ ok: true, state: toClientState(state, user.id, now, roomId) });
+  if (result instanceof Error) throw result;
+  return json({ ok: true, ...(action.type !== 'LEAVE_ROOM' ? { state: toClientState(state, user.id, now, roomId) } : {}) });
 }
 
 async function authenticate(request) {

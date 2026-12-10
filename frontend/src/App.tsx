@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react'
 import { AdminScreen } from './components/AdminScreen'
 import { AuthScreen } from './components/AuthScreen'
 import { LobbyScreen, ResultSummary } from './components/LobbyScreen'
+import { NiuniuTable } from './components/NiuniuTable'
+import { ZhajinhuaTable } from './components/ZhajinhuaTable'
 import { TableScreen } from './components/TableScreen'
 import { useTheme } from './components/ThemeToggle'
 import { demoState } from './demo'
@@ -74,7 +76,9 @@ function GameApp() {
     try {
       setState(await api.state(room.id))
     } catch {
-      if (import.meta.env.DEV && import.meta.env.VITE_DEMO_MODE === 'true') setState({ ...demoState, roomId: room.id, selfId: user?.id ?? demoState.selfId })
+      if (import.meta.env.DEV && import.meta.env.VITE_DEMO_MODE === 'true' && room.gameType === 'push_stone' && role === 'player') {
+        setState({ ...demoState, roomId: room.id, selfId: user?.id ?? demoState.selfId })
+      }
       else {
         setActiveRoom(null)
         showToast('已加入房间，但暂时无法载入牌桌')
@@ -84,7 +88,9 @@ function GameApp() {
 
   async function leaveTable() {
     // 闲家离桌前先静默释放选牌 / 切牌权，失败不阻塞返回大厅。
-    if (state && state.bankerId !== state.selfId) await sendAction('LEAVE_ROOM').catch(() => undefined)
+    if (state && (state.gameType !== 'push_stone' || state.bankerId !== state.selfId)) {
+      await sendAction('LEAVE_ROOM').catch(() => undefined)
+    }
     setConnected(false)
     setState(null)
     setActiveRoom(null)
@@ -134,16 +140,32 @@ function GameApp() {
       {!user ? (
         <AuthScreen onAuthenticated={authenticated} theme={theme} onToggleTheme={toggleTheme} />
       ) : activeRoom && state ? (
-        <TableScreen
+        state.gameType === 'push_stone' ? <TableScreen
           state={state}
           room={activeRoom.room}
-          role={activeRoom.role}
+          role={state.players.find(player => player.isSelf)?.role === 'spectator' ? 'spectator' : activeRoom.role}
           toast={showToast}
           onLeave={leaveTable}
           onDissolve={dissolveTable}
           connected={connected}
           theme={theme}
           onToggleTheme={toggleTheme}
+        /> : state.gameType === 'niuniu' ? <NiuniuTable
+          state={state}
+          theme={theme}
+          onToggleTheme={toggleTheme}
+          onLeave={() => void leaveTable()}
+          onDissolve={() => void dissolveTable()}
+          connected={connected}
+          toast={showToast}
+        /> : <ZhajinhuaTable
+          state={state}
+          onLeave={() => void leaveTable()}
+          onDissolve={() => void dissolveTable()}
+          theme={theme}
+          onToggleTheme={toggleTheme}
+          connected={connected}
+          toast={showToast}
         />
       ) : (
         <LobbyScreen

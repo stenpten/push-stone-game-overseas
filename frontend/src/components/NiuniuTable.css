@@ -1,0 +1,238 @@
+.player-ui .nn-table {
+  --nn-ground: #ecf1f3;
+  --nn-felt: #d9e7e2;
+  --nn-line: #b7cec5;
+  --nn-seat: #f8faf9;
+  --nn-ink: #1a322d;
+  --nn-muted: #405b55;
+  --nn-accent: #24604d;
+  --nn-tint: #d8ebe2;
+  --nn-back: #386659;
+  --nn-win: #21604b;
+  --nn-loss: #9b302e;
+  --nn-pad: clamp(10px, 2vw, 30px);
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  gap: clamp(5px, 1.4vh, 12px);
+  min-height: 100dvh;
+  padding: max(8px, env(safe-area-inset-top)) max(var(--nn-pad), env(safe-area-inset-right))
+    max(8px, env(safe-area-inset-bottom)) max(var(--nn-pad), env(safe-area-inset-left));
+  background: var(--nn-ground);
+  color: var(--nn-ink);
+}
+
+.player-ui[data-theme="dark"] .nn-table {
+  --nn-ground: #181a1a;
+  --nn-felt: #242a29;
+  --nn-line: #434e4a;
+  --nn-seat: #313735;
+  --nn-ink: #f1f5f3;
+  --nn-muted: #bacac4;
+  --nn-accent: #a8d7c4;
+  --nn-tint: #394d46;
+  --nn-back: #49615a;
+  --nn-win: #94ddba;
+  --nn-loss: #ffaea6;
+}
+
+.player-ui[data-theme="emerald"] .nn-table {
+  --nn-ground: #0b211b;
+  --nn-felt: #12392d;
+  --nn-line: #496b54;
+  --nn-seat: #1b4738;
+  --nn-ink: #fffaeb;
+  --nn-muted: #c9d9ce;
+  --nn-accent: #f1d48c;
+  --nn-tint: #505137;
+  --nn-back: #1e5543;
+  --nn-win: #a9e1b9;
+  --nn-loss: #ffb9ab;
+}
+
+.player-ui .nn-topbar,
+.player-ui .nn-actions {
+  display: flex;
+  align-items: center;
+  gap: clamp(6px, 1.4vw, 18px);
+  width: min(100%, 1440px);
+  margin-inline: auto;
+}
+
+.player-ui .nn-topbar { padding-bottom: 6px; border-bottom: 1px solid var(--nn-line); }
+.player-ui .nn-topbar .glass-circle,
+.player-ui .nn-topbar .table-rules-button {
+  min-height: 36px;
+  height: 36px;
+  background: transparent;
+  color: var(--nn-ink);
+  border: 1px solid var(--nn-line);
+  backdrop-filter: none;
+  box-shadow: none;
+}
+.player-ui .nn-topbar .glass-circle { width: 36px; }
+.player-ui .nn-topbar .music-toggle.playing { color: var(--nn-accent); }
+
+.player-ui .nn-room { flex: 1; min-width: 0; }
+.player-ui .nn-room h1 { margin: 0; font-size: clamp(15px, 2vw, 23px); line-height: 1.2; }
+.player-ui .nn-room p { margin: 2px 0 0; color: var(--nn-muted); font-size: 12px; }
+.player-ui .nn-room :is(h1, p) { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.player-ui .nn-round { color: var(--nn-muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.player-ui .nn-tools { display: flex; align-items: center; gap: 5px; }
+
+.player-ui .nn-board {
+  --nn-card-size: clamp(26px, min(4.8vw, 7.5vh), 62px);
+  --nn-seat-width: calc(var(--nn-card-size) * 5 + 29px);
+  position: relative;
+  display: grid;
+  grid-template: "top top top" auto "left center right" minmax(0, 1fr) "bottom bottom bottom" auto
+    / minmax(0, 1fr) minmax(150px, 1.4fr) minmax(0, 1fr);
+  gap: 4px;
+  isolation: isolate;
+  align-items: center;
+  width: min(100%, 1440px);
+  margin-inline: auto;
+  padding: clamp(6px, 1.6vh, 16px) clamp(8px, 2.4vw, 30px);
+  border: 1px solid var(--nn-line);
+  border-radius: clamp(26px, 7vw, 104px);
+  background: var(--nn-felt);
+}
+.player-ui .nn-board::before {
+  position: absolute;
+  z-index: -1;
+  inset: clamp(5px, .9vw, 12px);
+  border: 1px solid var(--nn-line);
+  border-radius: inherit;
+  content: '';
+  pointer-events: none;
+}
+.player-ui .nn-board.nn-dense { --nn-card-size: clamp(20px, min(3.6vw, 5.5vh), 38px); }
+.player-ui .nn-top-seats { grid-area: top; display: flex; justify-content: center; gap: clamp(4px, 1.2vw, 16px); }
+.player-ui .nn-side { display: flex; flex-direction: column; gap: clamp(3px, .8vh, 9px); }
+.player-ui .nn-left { grid-area: left; align-items: start; }
+.player-ui .nn-right { grid-area: right; align-items: end; }
+.player-ui .nn-bottom-seat { grid-area: bottom; display: flex; justify-content: center; }
+.player-ui .nn-bottom-seat:empty { min-height: clamp(4px, 3vh, 24px); }
+
+.player-ui .nn-seat {
+  width: min(100%, var(--nn-seat-width));
+  min-width: 0;
+  display: grid;
+  justify-items: center;
+  gap: 2px;
+  padding: 4px 5px;
+  border: 1px solid var(--nn-line);
+  border-radius: 12px;
+  background: var(--nn-seat);
+}
+.player-ui .nn-top-seats .nn-seat { flex: 0 1 var(--nn-seat-width); }
+.player-ui .nn-seat.nn-self {
+  --nn-card-size: clamp(28px, min(6.5vw, 8vh), 68px);
+  width: min(100%, calc(var(--nn-card-size) * 5 + 32px));
+}
+.player-ui .nn-seat.nn-banker { border-color: var(--nn-accent); }
+.player-ui .nn-draw { animation: nn-select 650ms ease-out both; }
+
+.player-ui .nn-cards { display: flex; justify-content: center; gap: clamp(2px, .38vw, 5px); padding-top: 4px; min-width: 0; }
+.player-ui .nn-card { display: block; animation: nn-deal 280ms var(--ease-glass) both; }
+.player-ui .nn-cards .playing-card { --card-w: var(--nn-card-size); animation: none; border-radius: clamp(3px, .8vw, 8px); box-shadow: none; }
+.player-ui .nn-cards .card-back { background: var(--nn-back); }
+.player-ui .nn-cards .card-rank { font-size: max(10px, calc(var(--nn-card-size) * .32)); }
+.player-ui .nn-cards .card-suit svg { width: 44%; }
+.player-ui .nn-cards .playing-card.highlighted { outline: 1px solid var(--nn-accent); outline-offset: 1px; }
+
+.player-ui .nn-seat-line {
+  max-width: 100%;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: baseline;
+  column-gap: 5px;
+  font-size: 12px;
+  line-height: 1.25;
+}
+.player-ui .nn-seat-line b { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.player-ui .nn-hand-label, .player-ui .nn-banker-mark { white-space: nowrap; font-size: 11px; color: var(--nn-muted); }
+.player-ui .nn-banker-mark, .player-ui .nn-hand-label.premium { padding-inline: 4px; border-radius: 4px; color: var(--nn-accent); background: var(--nn-tint); }
+.player-ui .nn-seat-status { color: var(--nn-muted); font-variant-numeric: tabular-nums; }
+.player-ui .nn-net { animation: nn-result 380ms ease-out both; }
+.player-ui .nn-net.positive { color: var(--nn-win); }
+.player-ui .nn-net.negative { color: var(--nn-loss); }
+
+.player-ui .nn-center { grid-area: center; justify-self: center; width: min(100%, 248px); text-align: center; display: grid; gap: 2px; }
+.player-ui .nn-game-title { color: var(--nn-accent); font-size: 13px; font-weight: 650; }
+.player-ui .nn-center h2 { margin: 0; font-size: clamp(22px, 3.3vw, 42px); line-height: 1.12; letter-spacing: -.03em; }
+.player-ui .nn-center p { margin: 3px 0 0; color: var(--nn-muted); font-size: 13px; }
+.player-ui .nn-center .nn-banker-name { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.player-ui .nn-clock { margin: 6px auto 0; width: min(100%, 164px); font-size: 12px; color: var(--nn-muted); font-variant-numeric: tabular-nums; }
+.player-ui .nn-clock div { display: flex; justify-content: space-between; }
+.player-ui .nn-clock progress { width: 100%; height: 4px; display: block; margin-top: 4px; accent-color: var(--nn-accent); }
+
+.player-ui .nn-actions { justify-content: center; min-height: 44px; }
+.player-ui .nn-actions > span { color: var(--nn-muted); font-size: 13px; }
+.player-ui .nn-choices { display: flex; gap: clamp(3px, .75vw, 9px); }
+.player-ui .nn-action {
+  min-width: clamp(42px, 6vw, 82px);
+  min-height: 44px;
+  padding: 0 clamp(8px, 1.3vw, 17px);
+  border: 1px solid var(--nn-line);
+  border-radius: 9px;
+  color: var(--nn-ink);
+  background: var(--nn-seat);
+  font-size: 15px;
+  font-weight: 650;
+  cursor: pointer;
+}
+.player-ui .nn-action:only-child, .player-ui .nn-action:hover:not(:disabled) { color: var(--nn-accent); background: var(--nn-tint); border-color: var(--nn-accent); }
+.player-ui .nn-action:disabled { opacity: .48; }
+.player-ui .nn-action:focus-visible, .player-ui .nn-topbar button:focus-visible { outline: 2px solid var(--nn-accent); outline-offset: 2px; }
+
+.player-ui .nn-members, .player-ui .nn-confirm { width: min(480px, 100%); }
+.player-ui .nn-members section, .player-ui .nn-confirm section { padding: 14px 20px max(14px, env(safe-area-inset-bottom)); }
+.player-ui .nn-members ul { list-style: none; margin: 0 0 12px; padding: 0; }
+.player-ui .nn-members li { display: flex; flex-wrap: wrap; gap: 8px; align-items: baseline; padding: 7px 0; border-bottom: 1px solid var(--hairline); }
+.player-ui .nn-members li b { flex: 1 1 auto; overflow-wrap: anywhere; }
+.player-ui .nn-members li span { font-size: 13px; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.player-ui .nn-confirm section > div { display: flex; gap: 8px; }
+
+@keyframes nn-select { from { outline: 2px solid var(--nn-accent); outline-offset: 4px; } to { outline: 1px solid transparent; outline-offset: 0; } }
+@keyframes nn-deal { from { opacity: 0; transform: translate(-7px, 7px) scale(.92); } to { opacity: 1; transform: none; } }
+@keyframes nn-result { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+
+@media (max-height: 520px) and (orientation: landscape) {
+  .player-ui .nn-table { gap: 4px; height: 100dvh; min-height: 350px; }
+  .player-ui .nn-board { min-height: 0; --nn-card-size: clamp(20px, min(5vw, 6.9vh), 34px); padding-block: 5px; }
+  .player-ui .nn-board.nn-dense {
+    --nn-card-size: clamp(16px, min(3.5vw, 4.8vh), 24px);
+    grid-template-columns: minmax(0, 1fr) minmax(136px, 1.1fr) minmax(0, 1fr);
+  }
+  .player-ui .nn-seat { padding: 2px 4px; gap: 1px; }
+  .player-ui .nn-seat-line { font-size: 11px; }
+  .player-ui .nn-cards { padding-top: 3px; }
+  .player-ui .nn-cards .lifted { translate: 0 -3px; }
+  .player-ui .nn-seat.nn-self { --nn-card-size: clamp(24px, min(6vw, 7vh), 42px); }
+  .player-ui .nn-board .nn-side { align-self: stretch; justify-content: center; }
+  .player-ui .nn-dense .nn-side .nn-seat {
+    --nn-card-size: clamp(15px, 2.3vw, 19px);
+    width: min(100%, 205px);
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-areas: "cards identity" "cards status";
+    column-gap: 4px;
+    justify-items: start;
+    align-items: center;
+  }
+  .player-ui .nn-dense .nn-side .nn-cards { grid-area: cards; }
+  .player-ui .nn-dense .nn-side .nn-seat-line {
+    grid-area: identity;
+    justify-content: start;
+    flex-wrap: nowrap;
+    white-space: nowrap;
+  }
+  .player-ui .nn-dense .nn-side .nn-seat-line b { min-width: 0; }
+  .player-ui .nn-dense .nn-side .nn-banker-mark { padding-inline: 2px; }
+  .player-ui .nn-dense .nn-side .nn-banker-mark:has(+ .nn-hand-label) { display: none; }
+  .player-ui .nn-dense .nn-side .nn-seat-status { grid-area: status; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .player-ui .nn-draw, .player-ui .nn-card, .player-ui .nn-net { animation: none; }
+}

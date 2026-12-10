@@ -99,6 +99,13 @@ export function createDatabase(path = process.env.DB_PATH ?? './data/push-stone.
       updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
     );
     CREATE INDEX IF NOT EXISTS games_active_idx ON games(room_id,status,id);
+    CREATE TABLE IF NOT EXISTS room_requests (
+      id INTEGER PRIMARY KEY,
+      room_id INTEGER NOT NULL REFERENCES rooms(id),
+      request_key TEXT NOT NULL,
+      UNIQUE(room_id,request_key)
+    );
+    CREATE INDEX IF NOT EXISTS room_requests_recent_idx ON room_requests(room_id,id);
     CREATE TABLE IF NOT EXISTS bets (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       game_id INTEGER NOT NULL REFERENCES games(id),
@@ -134,6 +141,8 @@ export function createDatabase(path = process.env.DB_PATH ?? './data/push-stone.
 
   ensureColumn(db, 'rooms', 'owner_user_id', 'INTEGER REFERENCES users(id)');
   ensureColumn(db, 'rooms', 'name', "TEXT NOT NULL DEFAULT '推大十好友局'");
+  ensureColumn(db, 'rooms', 'game_type', "TEXT NOT NULL DEFAULT 'push_stone'");
+  ensureColumn(db, 'rooms', 'config_json', "TEXT NOT NULL DEFAULT '{}'");
   db.prepare("UPDATE rooms SET name='推大十好友局' WHERE name='朋友牌桌'").run();
 
   inviteCodeInfo.set(db, initialiseInviteCode(db));

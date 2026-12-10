@@ -142,6 +142,39 @@ describe('GameEngine 服务器原子校验与持久结算', () => {
     assert.equal(engine.publicState(1).phase, 'settled');
   });
 
+  it('旁观者在普通发牌、锁牌、结算和解散时只收到牌背及公开结果', async () => {
+    const { db, engine } = setup(); await openBetting(engine);
+    await engine.leave(4);
+    await engine.join(4, '旁观', 'spectator');
+    await engine.placeBet(2, 'tian', 100);
+    await engine.closeBetting(1); await engine.claimCut(2); await engine.cut(2, 1);
+    await engine.chooseMode(1, 'normal'); await engine.dealRound(1, 2);
+    function checkHands() {
+      const view = engine.view(4);
+      for (const hand of [view.bankerHand, ...Object.values(view.gates).map(gate => gate.hand)]) {
+        assert.equal(hand.hidden, true);
+        assert.deepEqual(hand.cards, Array.from({ length: hand.dealtCount }, () => ({ hidden: true })));
+        assert.equal('head' in hand || 'tail' in hand, false);
+      }
+      return view;
+    }
+    assert.equal(checkHands().bankerHand.dealtCount, 2);
+    await engine.dealRound(1, 2);
+    const banker = engine.publicState(1).hands.banker.slice(0, 2).map(card => card.id);
+    await engine.submitCombination(1, 'banker', banker);
+    assert.equal(checkHands().bankerHand.locked, true);
+    await engine.claimSelector(2, 'tian');
+    const gate = engine.publicState(2).hands.tian.slice(0, 2).map(card => card.id);
+    await engine.submitCombination(2, 'tian', gate);
+    const result = checkHands();
+    assert.equal(result.phase, 'settled');
+    assert.equal(result.roundResults?.length, 2);
+    assert.equal(result.roundResults?.reduce((total, entry) => total + entry.net, 0), 0);
+    await engine.dissolve(1);
+    assert.deepEqual(checkHands().roundResults, result.roundResults);
+    db.close();
+  });
+
   it('本局结算遇到相等牌力时按庄家胜结算', async () => {
     const { db } = setup();
     const bankerCards = [card(3, 'spade'), card(10, 'heart'), card(5, 'club'), card(9, 'diamond')];

@@ -1,10 +1,11 @@
 import { useMemo, useState } from 'react'
 import { ChevronLeft, MoreHorizontal, X } from 'lucide-react'
-import type { Card, GameState, GateId, RoomListItem, RoomRole, SeatId } from '../types'
+import type { Card, CardView, PushStoneState, GateId, RoomListItem, RoomRole, SeatId } from '../types'
 import { sendAction } from '../services/socket'
 import { previewSplit } from '../lib/pairs'
 import { MusicToggle } from './MusicControl'
 import { PlayingCard } from './PlayingCard'
+import { RulesModal } from './RulesModal'
 import { Seat, seatNames } from './Seat'
 import { ThemeToggle, type Theme } from './ThemeToggle'
 
@@ -17,7 +18,7 @@ const LIMIT_PRESETS = [1000, 2000, 5000]
 const suggestedPairIndexes = [0, 1]
 
 interface Props {
-  state: GameState
+  state: PushStoneState
   room: RoomListItem
   role: RoomRole
   toast: (message: string) => void
@@ -30,6 +31,7 @@ interface Props {
 
 export function TableScreen({ state, room, role, toast, onLeave, onDissolve, connected = true, theme, onToggleTheme }: Props) {
   const [drawerOpen, setDrawerOpen] = useState(false)
+  const [rulesOpen, setRulesOpen] = useState(false)
   const [betGate, setBetGate] = useState<GateId>('heaven')
   const [betAmount, setBetAmount] = useState(100)
   const [limit, setLimit] = useState(2000)
@@ -83,7 +85,9 @@ export function TableScreen({ state, room, role, toast, onLeave, onDissolve, con
     }
   }
 
-  function openArrange(seat: SeatId, cards: Card[]) {
+  function openArrange(seat: SeatId, hand: CardView[]) {
+    const cards = hand.filter((card): card is Card => card.id !== undefined && !card.hidden)
+    if (cards.length !== 4 || isSpectator) return
     setArranging({
       seat,
       cards,
@@ -144,13 +148,15 @@ export function TableScreen({ state, room, role, toast, onLeave, onDissolve, con
           </small>
         </div>
         <div className="top-actions">
-          <span className="beans-pill">{self?.beans.toLocaleString() ?? 0} 豆</span>
+          <span className="beans-pill">{isSpectator ? '旁观' : `${self?.beans.toLocaleString() ?? 0} 豆`}</span>
+          <button type="button" className="table-rules-button" onClick={() => setRulesOpen(true)}>规则</button>
           <ThemeToggle theme={theme} onToggle={onToggleTheme} />
           <button type="button" className="glass-circle" aria-label="打开牌桌抽屉" onClick={() => setDrawerOpen(true)}>
             <MoreHorizontal />
           </button>
         </div>
       </header>
+      {rulesOpen && <RulesModal settings={state} onClose={() => setRulesOpen(false)} />}
 
       {state.phase === 'paused' && (
         <p className="pause-note">对局已暂停 · {state.pausedReason ?? '等待掉线玩家重连'}</p>
@@ -199,6 +205,16 @@ export function TableScreen({ state, room, role, toast, onLeave, onDissolve, con
 
       <footer className="action-dock glass-island">
         <p className="dock-hint">{getInstruction(state, isBanker, hasBet, isRoomHost)}</p>
+        {isSpectator && state.phase === 'settled' && Boolean(state.roundResults?.length) && (
+          <ul className="round-results" aria-label="本局输赢">
+            {state.roundResults?.map(result => (
+              <li key={result.userId}>
+                {state.players.find(player => player.id === result.userId)?.name ?? result.userId}
+                <strong>{result.net > 0 ? '+' : ''}{result.net.toLocaleString()} 豆</strong>
+              </li>
+            ))}
+          </ul>
+        )}
 
         {!isSpectator && state.phase === 'waiting_start' && isRoomHost && (
           <button type="button" className="primary-capsule" disabled={disabled} onClick={() => act('START_GAME')}>开始游戏</button>
@@ -463,9 +479,9 @@ export function TableScreen({ state, room, role, toast, onLeave, onDissolve, con
   )
 }
 
-function getInstruction(state: GameState, isBanker: boolean, hasBet: boolean, isRoomHost: boolean) {
+function getInstruction(state: PushStoneState, isBanker: boolean, hasBet: boolean, isRoomHost: boolean) {
   if (state.phase === 'paused') return '等待掉线玩家重连，对局状态已安全保留'
-  const map: Record<GameState['phase'], string> = {
+  const map: Record<PushStoneState['phase'], string> = {
     waiting_start: isRoomHost
       ? (state.players.length > 1 ? '人员已入桌，可以开始游戏' : '等待更多玩家入桌，也可直接开始')
       : '等待房主开始游戏',

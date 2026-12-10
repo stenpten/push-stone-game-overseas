@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { applyAction, applyActionOnce, createRoom, joinGame, listRooms, participantStats, pruneRoundHistory, toClientState } from '../cloud-deploy-release-v32-admin/cloud-functions/_shared/engine.js';
+import { applyAction, applyActionOnce, createRoom, joinGame, listRooms, participantStats, pruneRoundHistory, runDueTimeouts, toClientState } from '../cloud-deploy-release-v32-admin/cloud-functions/_shared/engine.js';
 import { buildHand, compareGateToBanker } from '../cloud-deploy-release-v32-admin/cloud-functions/_shared/rules.js';
 import { seed, createBlankState } from '../cloud-deploy-release-v32-admin/cloud-functions/_shared/seed.js';
 
@@ -261,7 +261,7 @@ describe('云端多房间旁观权限与累计统计', () => {
     assert.equal(second.completedGameIds.length, 60);
   });
 
-  it('云端普通模式庄家锁牌前看不到闲牌、锁牌后可见，其他成员始终可见三门', () => {
+  it('云端普通模式保留庄闲可见性，旁观者全程只收到牌背', () => {
     const state = root();
     const room = createRoom(state, state.users[0], '可见性房间', 1);
     joinGame(state, state.users[1], 2, room.roomId, 'player');
@@ -280,7 +280,7 @@ describe('云端多房间旁观权限与累计统计', () => {
     const bankerView = toClientState(state, 1, 1, room.roomId);
     for (const gate of Object.values(bankerView.gates) as any[]) assert.ok(gate.hand.cards.every((card: any) => card.hidden));
 
-    for (const viewerId of [2, 3, 4]) {
+    for (const viewerId of [2, 3]) {
       const view = toClientState(state, viewerId, 1, room.roomId);
       for (const gate of Object.values(view.gates) as any[]) assert.ok(gate.hand.cards.every((card: any) => !card.hidden));
       assert.ok(view.bankerHand.cards.every((card: any) => card.hidden));
@@ -290,6 +290,52 @@ describe('云端多房间旁观权限与累计统计', () => {
     room.combinations.banker = buildHand(room.hands.banker, room.hands.banker.slice(0, 2).map((card: any) => card.id));
     const lockedBankerView = toClientState(state, 1, 1, room.roomId);
     for (const gate of Object.values(lockedBankerView.gates) as any[]) assert.ok(gate.hand.cards.every((card: any) => !card.hidden));
+
+    room.bets.push({ userId: 2, username: state.users[1].username, gate: 'tian', amount: 100, settled: true });
+    for (const phase of ['deal_choice', 'gate_selection', 'settled', 'dissolved']) {
+      room.phase = phase;
+      room.bankerRevealed = ['settled', 'dissolved'].includes(phase);
+      if (room.bankerRevealed) room.results.tian = 'gate';
+      const view = toClientState(state, 4, 1, room.roomId);
+      for (const hand of [view.bankerHand, ...Object.values(view.gates).map(gate => gate.hand)]) {
+        assert.equal(hand.hidden, true);
+        assert.deepEqual(hand.cards, Array.from({ length: hand.dealtCount }, () => ({ hidden: true })));
+        assert.equal('head' in hand || 'tail' in hand, false);
+      }
+      if (room.bankerRevealed) {
+        assert.equal(view.gates.heaven.result, 'win');
+        assert.deepEqual(view.roundResults, [{ userId: '2', net: 100 }, { userId: '1', net: -100 }]);
+      }
+    }
+  });
+
+  it('云端持久化三玩法配置并为局中入房的玩家预留座位', () => {
+    const state = root();
+    const push = createRoom(state, state.users[0], '推大十房间', 1);
+    const zjh = createRoom(state, state.users[1], '炸金花房间', 2, { gameType: 'zhajinhua', config: { bonusAmount: 0 } });
+    const nn = createRoom(state, state.users[2], '抢庄牛牛房间', 3, { gameType: 'niuniu', config: { betMultipliers: [1, 2, 4, 8] } });
+    assert.deepEqual(listRooms(state, 1).map(room => [room.gameType, room.maxPlayers, room.balanceMode]),
+      [['niuniu', 10, 'ledger-zero'], ['zhajinhua', 10, 'ledger-zero'], ['push_stone', 20, 'room-v2']]);
+    assert.deepEqual(nn.config.betMultipliers, [1, 2, 4, 8]);
+    assert.equal(zjh.config.bonusAmount, 0);
+    assert.equal(nn.participantBalances[3], 0);
+    assert.throws(() => createRoom(state, state.users[3], '无效房间', 4, { gameType: 'niuniu', config: { betMultipliers: [1, 2, 3, 8] } }),
+      (error: any) => error.status === 400);
+    assert.throws(() => applyAction(state, state.users[2], { type: 'START_GAME' }, 3, nn.roomId), /当前阶段无法执行此操作/);
+    assert.equal(push.phase, 'waiting');
+
+    nn.phase = 'grab_banker';
+    assert.equal(joinGame(state, state.users[3], 4, nn.roomId, 'player').role, 'spectator');
+    assert.equal(nn.players[4].pendingSeat, true);
+    assert.equal(nn.participantBalances[4], undefined);
+    assert.deepEqual(toClientState(state, 4, 4, nn.roomId).seats.map(seat => seat.cards), [{ hidden: true }]);
+    nn.phase = 'settled';
+    assert.equal(runDueTimeouts(state, 5, nn.roomId), true);
+    assert.equal(nn.players[4].role, 'player');
+    assert.equal(nn.participantBalances[4], 0);
+    nn.participantBalances = { 3: -12, 4: 12 };
+    applyAction(state, state.users[2], { type: 'DISSOLVE_ROOM' }, 6, nn.roomId);
+    assert.deepEqual(nn.participantStats.map(entry => entry.net), [12, -12]);
   });
 
   it('云端普通模式允许庄闲在同一阶段拆牌，庄家可后提交', () => {

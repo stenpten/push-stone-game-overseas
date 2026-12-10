@@ -23,7 +23,7 @@ export function Seat({ id, hand, gate, banker, players, selfId, canPick, onPick 
   const picker = players.find(player => player.id === gate?.pickerId)
   const hasOfflineBettor = bettors.some(bet => !players.find(player => player.id === bet.playerId)?.online)
   const revealed = Boolean(hand.head && hand.tail && !hand.hidden)
-  const cards = hand.cards.map(card => (hand.hidden ? { ...card, hidden: true } : card))
+  const cards = hand.cards
   const slotCount = Math.max(0, 4 - cards.length)
 
   return (
@@ -51,7 +51,7 @@ export function Seat({ id, hand, gate, banker, players, selfId, canPick, onPick 
         </div>
       ) : (
         <div className="cards-row">
-          {cards.map(card => <PlayingCard key={card.id} card={card} />)}
+          {cards.map((card, index) => <PlayingCard key={card.id ?? index} card={card} hidden={hand.hidden} />)}
           {Array.from({ length: slotCount }).map((_, index) => <div className="card-slot" key={index} />)}
         </div>
       )}

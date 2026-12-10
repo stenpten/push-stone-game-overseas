@@ -15,6 +15,7 @@ type ActionResponse = { ok: boolean; state?: GameState; error?: string }
 type Connection = {
   active: boolean
   roomId: string
+  fastPolling: boolean
   timer: number | null
   controller: AbortController
   pollController: AbortController | null
@@ -26,6 +27,7 @@ type Connection = {
 }
 
 const VISIBLE_POLL_INTERVAL = 3000
+const ACTIVE_MODE_POLL_INTERVAL = 1500
 const HIDDEN_POLL_INTERVAL = 15000
 let connection: Connection | null = null
 
@@ -34,7 +36,11 @@ function gameStateFromResponse(response: StateResponse): GameState {
 }
 
 function deliverState(current: Connection, state: GameState) {
-  if (state.phase === 'settled' && state.participantStats && state.participantStats.length > 0 && state.players.every(player => !player.online)) {
+  if (state.roomId !== current.roomId) return
+  current.fastPolling = state.gameType === 'zhajinhua' && state.phase === 'betting_turn'
+    || state.gameType === 'niuniu' && ['grab_banker', 'player_bet', 'show_cards'].includes(state.phase)
+  if (state.dissolved || state.phase === 'dissolved' ||
+    (state.phase === 'settled' && state.participantStats?.length && state.players.every(player => !player.online))) {
     current.handlers.onRoomDissolved?.(state)
     return
   }
@@ -45,11 +51,11 @@ function setConnectionStatus(current: Connection, connected: boolean) {
   if (current.active) current.handlers.onConnectionChange?.(connected)
 }
 
-function pollInterval() {
-  return document.hidden ? HIDDEN_POLL_INTERVAL : VISIBLE_POLL_INTERVAL
+function pollInterval(current: Connection) {
+  return document.hidden ? HIDDEN_POLL_INTERVAL : current.fastPolling ? ACTIVE_MODE_POLL_INTERVAL : VISIBLE_POLL_INTERVAL
 }
 
-function schedulePoll(current: Connection, delay = pollInterval()) {
+function schedulePoll(current: Connection, delay = pollInterval(current)) {
   if (!current.active || current.actionsInFlight > 0) return
   if (current.timer !== null) window.clearTimeout(current.timer)
   current.timer = window.setTimeout(() => void pollState(current), delay)
@@ -72,8 +78,10 @@ async function pollState(current: Connection) {
     if (!current.active || current.actionsInFlight > 0 || generation !== current.pollGeneration || sequence !== current.requestSequence || controller.signal.aborted) return
     setConnectionStatus(current, false)
   } finally {
-    if (current.pollController === controller) current.pollController = null
-    current.polling = false
+    if (current.pollController === controller) {
+      current.pollController = null
+      current.polling = false
+    }
     if (current.active && current.actionsInFlight === 0 && generation === current.pollGeneration && sequence === current.requestSequence) schedulePoll(current)
   }
 }
@@ -84,6 +92,7 @@ export function connectGame(_token: string, roomId: string, handlers: GameHandle
   const current: Connection = {
     active: true,
     roomId,
+    fastPolling: false,
     timer: null,
     controller: new AbortController(),
     pollController: null,

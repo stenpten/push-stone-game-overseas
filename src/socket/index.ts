@@ -1,23 +1,16 @@
 import type { Server, Socket } from 'socket.io';
-import { randomInt } from 'node:crypto';
-import { z } from 'zod';
-import { findSessionUser, parseCookies, SESSION_COOKIE } from '../auth.js';
+import { findSessionUser, getRequestToken } from '../auth.js';
 import type { GameDatabase, SessionUser } from '../db.js';
-import { GameEngine } from '../game/engine.js';
-import { toClientState } from '../game/view.js';
+import type { RoomManager } from '../game/roomManager.js';
+import { joinRole, readAction, requestRoomId, RoomError } from '../game/roomTypes.js';
 
-interface Action { type: string; payload?: Record<string, unknown>; requestId?: string }
 type Ack = (response: { ok: true; data?: unknown } | { ok: false; message: string }) => void;
-const gates = z.enum(['heaven', 'exit', 'end']);
-const positions = z.enum(['heaven', 'exit', 'end', 'banker']);
-const gateMap = { heaven: 'tian', exit: 'chu', end: 'mo' } as const;
-const positionMap = { heaven: 'tian', exit: 'chu', end: 'mo', banker: 'banker' } as const;
+const channel = (id: string) => `game:${id}`;
 
-export function configureSocket(io: Server, db: GameDatabase, engine: GameEngine): () => void {
+export function configureSocket(io: Server, db: GameDatabase, rooms: RoomManager) {
   io.use((socket, next) => {
     const authToken = socket.handshake.auth.token;
-    const cookieToken = parseCookies(socket.handshake.headers.cookie)[SESSION_COOKIE];
-    const token = cookieToken ?? (typeof authToken === 'string' && authToken ? authToken : undefined);
+    const token = getRequestToken(socket.handshake) ?? (typeof authToken === 'string' ? authToken : undefined);
     if (!token) return next(new Error('请先登录'));
     const user = findSessionUser(db, token);
     if (!user) return next(new Error('登录已失效'));
@@ -25,90 +18,128 @@ export function configureSocket(io: Server, db: GameDatabase, engine: GameEngine
     next();
   });
 
-  const broadcast = () => {
-    for (const socket of io.sockets.sockets.values()) {
-      const user = socket.data.user as SessionUser;
-      socket.emit('game:state', toClientState(engine.publicState(user.id), user.id, db));
-    }
-  };
-
-  const execute = async (socket: Socket, user: SessionUser, action: Action, ack?: Ack) => {
-    try {
-      const payload = action.payload ?? {};
-      let result: unknown;
-      switch (action.type) {
-        case 'START_GAME': result = await engine.startGame(user.id); break;
-        case 'SIGN_UP_BANKER': result = await engine.volunteerBanker(user.id); break;
-        case 'CHOOSE_BANKER': result = await engine.chooseBanker(); break;
-        case 'SET_LIMIT': result = await engine.setLimit(user.id, z.object({ limit: z.number().int().positive() }).parse(payload).limit); break;
-        case 'PLACE_BET': {
-          const parsed = z.object({ gate: gates, amount: z.number().int().positive() }).parse(payload);
-          result = await engine.placeBet(user.id, gateMap[parsed.gate], parsed.amount); break;
-        }
-        case 'CLOSE_BETTING': result = await engine.closeBetting(user.id); break;
-        case 'CLAIM_CUT': result = await engine.claimCut(user.id); break;
-        case 'EXECUTE_CUT': {
-          const requested = z.object({ cutIndex: z.number().int().min(1).max(31).optional() }).parse(payload).cutIndex;
-          result = await engine.cut(user.id, requested ?? (1 + randomInt(31))); break;
-        }
-        case 'DEAL_ROUND': {
-          const parsed = z.object({ count: z.number().int().min(1).max(4) }).parse(payload);
-          if (!engine.publicState(user.id).mode) await engine.chooseMode(user.id, 'normal');
-          result = await engine.dealRound(user.id, parsed.count); break;
-        }
-        case 'SELECT_CANNON': result = await engine.chooseMode(user.id, 'cannon'); break;
-        case 'CLAIM_GATE_PICK': {
-          const gate = gates.parse(payload.gate);
-          result = await engine.claimSelector(user.id, gateMap[gate]); break;
-        }
-        case 'ARRANGE_HAND': {
-          const parsed = z.object({
-            seat: positions,
-            selectedCardIds: z.array(z.string()).length(2).optional(),
-            pairA: z.array(z.string()).length(2).optional(),
-          }).refine((value) => Boolean(value.selectedCardIds ?? value.pairA), '必须提交两张手选牌').parse(payload);
-          result = await engine.submitCombination(user.id, positionMap[parsed.seat], parsed.selectedCardIds ?? parsed.pairA!); break;
-        }
-        case 'LEAVE_ROOM': result = await engine.leave(user.id); break;
-        case 'DISSOLVE_ROOM': result = await engine.dissolve(user.id); break;
-        case 'NEXT_ROUND': result = await engine.nextRound(user.id); break;
-        default: throw new Error('未知游戏操作');
+  const broadcast = (id: string) => {
+    for (const socketId of io.sockets.adapter.rooms.get(channel(id)) ?? []) {
+      const socket = io.sockets.sockets.get(socketId);
+      if (!socket) continue;
+      try {
+        socket.emit('game:state', rooms.view(id, (socket.data.user as SessionUser).id));
+      } catch (error) {
+        if (!(error instanceof RoomError) || error.status !== 403) throw error;
       }
-      ack?.({ ok: true, data: result });
-      broadcast();
-    } catch (error) {
-      const message = error instanceof Error ? error.message : '操作失败';
-      ack?.({ ok: false, message });
-      socket.emit('game:error', { message, requestId: action.requestId });
     }
   };
 
-  io.on('connection', async (socket) => {
+  async function markDisconnected(id: string, userId: number) {
+    const connected = [...(io.sockets.adapter.rooms.get(channel(id)) ?? [])].some(socketId =>
+      (io.sockets.sockets.get(socketId)?.data.user as SessionUser | undefined)?.id === userId,
+    );
+    if (!connected) await rooms.engine(id).disconnect(userId);
+    broadcast(id);
+  }
+
+  io.on('connection', (socket: Socket) => {
     const user = socket.data.user as SessionUser;
-    socket.join('friends-table');
-    await engine.reconnect(user.id, user.username);
-    broadcast();
+    let roomId: string | undefined;
+    let pending = Promise.resolve();
+    const enqueue = (run: () => Promise<unknown>, ack?: Ack, requestId?: string) => {
+      pending = pending.then(async () => {
+        try {
+          const data = await run();
+          ack?.({ ok: true, data });
+        } catch (error) {
+          const message = error instanceof Error ? error.message : '操作失败';
+          ack?.({ ok: false, message });
+          socket.emit('game:error', { message, requestId });
+        }
+      });
+    };
 
-    socket.on('game:join', async (_payload, ack?: Ack) => {
-      const state = await engine.join(user.id, user.username);
-      ack?.({ ok: true, data: toClientState(state, user.id, db) });
-      broadcast();
+    async function subscribe(id: string) {
+      if (!socket.connected) return;
+      const previous = roomId;
+      if (previous && previous !== id) {
+        await socket.leave(channel(previous));
+        await markDisconnected(previous, user.id);
+      }
+      roomId = id;
+      await socket.join(channel(id));
+      if (!socket.connected) {
+        await markDisconnected(id, user.id);
+        return;
+      }
+      broadcast(id);
+    }
+
+    const requested = socket.handshake.auth.roomId ?? socket.handshake.query.roomId;
+    enqueue(async () => {
+      const id = requestRoomId(requested);
+      if (requested === undefined) {
+        if (rooms.engine(id).snapshot().phase === 'dissolved') return;
+        await rooms.join(id, user, 'player');
+      } else {
+        rooms.view(id, user.id);
+        await rooms.engine(id).reconnect(user.id, user.username);
+        await rooms.refresh(id, user.id);
+      }
+      await subscribe(id);
     });
-    socket.on('game:action', (action: Action, ack?: Ack) => execute(socket, user, action, ack));
 
-    socket.on('disconnect', async () => {
-      const stillConnected = [...io.sockets.sockets.values()].some((candidate) =>
-        candidate.id !== socket.id && (candidate.data.user as SessionUser | undefined)?.id === user.id,
-      );
-      if (!stillConnected) await engine.disconnect(user.id);
-      broadcast();
+    socket.on('game:join', (payload: { roomId?: string; role?: unknown } | undefined, ack?: Ack) => {
+      enqueue(async () => {
+        const id = requestRoomId(payload?.roomId ?? roomId);
+        const result = await rooms.join(id, user, joinRole(payload?.role));
+        await rooms.engine(id).reconnect(user.id, user.username);
+        await subscribe(id);
+        return result.state;
+      }, ack);
+    });
+
+    socket.on('game:action', (input: { roomId?: string; requestId?: string }, ack?: Ack) => {
+      enqueue(async () => {
+        const id = requestRoomId(input?.roomId ?? roomId);
+        if (!roomId || id !== roomId) throw new RoomError(403, '请先进入房间');
+        const action = readAction(input, false);
+        await rooms.action(id, user, action, broadcast);
+        broadcast(id);
+        if (action.type === 'LEAVE_ROOM') {
+          await socket.leave(channel(id));
+          roomId = undefined;
+        }
+        if (action.type === 'CHOOSE_BANKER') return rooms.engine(id).snapshot().bankerId;
+      }, ack, input?.requestId);
+    });
+
+    socket.on('disconnect', () => {
+      enqueue(async () => { if (roomId) await markDisconnected(roomId, user.id); });
     });
   });
 
-  // 超时只负责文档明确允许自动处理的抢切牌和发牌张数；拆牌永不自动托管。
+  let checkingTimeouts = false;
+  let heartbeatAt = 0;
   const timer = setInterval(async () => {
-    try { if (await engine.runDueTimeout()) broadcast(); } catch { /* 下一次时钟继续尝试 */ }
+    if (checkingTimeouts) return;
+    checkingTimeouts = true;
+    try {
+      const now = Date.now();
+      if (now >= heartbeatAt) {
+        heartbeatAt = now + 10_000;
+        const active = [...io.sockets.sockets.values()];
+        for (const socket of active) {
+          for (const subscription of socket.rooms) {
+            if (!subscription.startsWith('game:')) continue;
+            const id = subscription.slice(5);
+            try {
+              if (await rooms.refresh(id, (socket.data.user as SessionUser).id)) broadcast(id);
+            } catch (error) {
+              console.error('房间在线状态更新失败', id, error);
+            }
+          }
+        }
+      }
+      await rooms.runDueTimeouts(broadcast);
+    } finally { checkingTimeouts = false; }
   }, 500);
   timer.unref();
-  return () => clearInterval(timer);
+  return { broadcast, stop: () => clearInterval(timer) };
 }
