@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { LoaderCircle, Plus, RefreshCw, UserRound, X } from 'lucide-react'
-import { api } from '../services/api'
+import { api, ApiError, ROOM_CLOSED_MESSAGE } from '../services/api'
 import type { AuthUser, GameState, GameType, RoomListItem, RoomResultSummary, RoomRole } from '../types'
 import { gameLabels, gameTypes, roomRuleSummary } from '../lib/gameModes'
 import { GameDialog } from './GameDialog'
@@ -145,7 +145,8 @@ export function LobbyScreen({ user, onEnter, onRename, onLogout, toast, theme, o
       const result = await api.joinRoom(room, role)
       if (mountedRef.current) onEnter(result.room, result.role, result.state)
     } catch (reason) {
-      if (mountedRef.current) toast(reason instanceof Error ? reason.message : '进入房间失败')
+      if (mountedRef.current) toast(reason instanceof ApiError && reason.status === 404 ? ROOM_CLOSED_MESSAGE
+        : reason instanceof Error ? reason.message : '进入房间失败')
     } finally {
       if (mountedRef.current) setBusy('')
     }

@@ -403,6 +403,7 @@ function NiuniuDetail({ room }: { room: AdminNiuniuRoom }) {
     <section className="glass-island admin-block admin-block-wide">
       <header className="admin-block-head">
         <h3>参战手牌与牛型</h3>
+        {room.niuniu.visibilityNote && <span className="admin-block-tag">{room.niuniu.visibilityNote}</span>}
         {!room.niuniu.seats.length && <span className="admin-block-tag">待发牌</span>}
       </header>
       {room.niuniu.seats.length ? <div className="admin-hand-grid">

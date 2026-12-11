@@ -7,7 +7,7 @@ import { ZhajinhuaTable } from './components/ZhajinhuaTable'
 import { TableScreen } from './components/TableScreen'
 import { useTheme } from './components/ThemeToggle'
 import { demoState } from './demo'
-import { api, summaryFromState } from './services/api'
+import { api, ApiError, ROOM_CLOSED_MESSAGE, summaryFromState } from './services/api'
 import { connectGame, sendAction } from './services/socket'
 import type { AuthUser, GameState, RoomListItem, RoomResultSummary, RoomRole } from './types'
 
@@ -61,6 +61,12 @@ function GameApp() {
         setState(null)
         setActiveRoom(null)
       },
+      onRoomMissing: () => {
+        initialStateRef.current = null
+        setState(null)
+        setActiveRoom(null)
+        showToast(ROOM_CLOSED_MESSAGE)
+      },
       onConnectionChange: setConnected,
     }, initialState ?? undefined)
   }, [user, activeRoom?.room.id])
@@ -83,8 +89,12 @@ function GameApp() {
     setLoading(true)
     try {
       setState(await api.state(room.id))
-    } catch {
-      if (import.meta.env.DEV && import.meta.env.VITE_DEMO_MODE === 'true' && room.gameType === 'push_stone' && role === 'player') {
+    } catch (reason) {
+      if (reason instanceof ApiError && reason.status === 404) {
+        setActiveRoom(null)
+        setConnected(false)
+        showToast(ROOM_CLOSED_MESSAGE)
+      } else if (import.meta.env.DEV && import.meta.env.VITE_DEMO_MODE === 'true' && room.gameType === 'push_stone' && role === 'player') {
         setState({ ...demoState, roomId: room.id, selfId: user?.id ?? demoState.selfId })
       }
       else {

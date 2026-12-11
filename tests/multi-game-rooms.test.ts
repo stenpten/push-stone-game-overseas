@@ -7,9 +7,9 @@ import { evaluateHand as evaluateZhajinhua } from '../src/game/modes/zhajinhua/r
 import { evaluateHand as evaluateNiuniu } from '../src/game/modes/niuniu/rules.js';
 import { RoomManager } from '../src/game/roomManager.js';
 import { createApp } from '../src/server.js';
-import { hashPassword, tokenHash } from '../cloud-deploy-release-v32-admin/cloud-functions/_shared/auth.js';
-import { createBlankState } from '../cloud-deploy-release-v32-admin/cloud-functions/_shared/seed.js';
-import { mutateState } from '../cloud-deploy-release-v32-admin/cloud-functions/_shared/storage.js';
+import { hashPassword, tokenHash } from '../cloudflare-deploy/src/_shared/auth.js';
+import { createBlankState } from '../cloudflare-deploy/src/_shared/seed.js';
+import { mutateState } from '../cloudflare-deploy/src/_shared/storage.js';
 
 const gameTypes = ['push_stone', 'zhajinhua', 'niuniu'] as const;
 type GameType = (typeof gameTypes)[number];
@@ -62,7 +62,7 @@ async function startCloud(t: TestContext) {
   process.env.ADMIN_PASSWORD_HASH = hashPassword(adminPassword);
   delete process.env.INVITE_CODE;
   const { store, values } = mockCloudBlob();
-  const { onRequest } = await import('../cloud-deploy-release-v32-admin/cloud-functions/api/[[default]].js');
+  const { onRequest } = await import('../cloudflare-deploy/src/api/handler.js');
   return {
     values,
     token: (id: number) => `fixture-token-${id}`,
@@ -154,7 +154,7 @@ function self(state: any) {
 function hiddenSeats(state: any) {
   assert.equal(state.seats.length, 2);
   for (const seat of state.seats) {
-    assert.deepEqual(seat.cards, hidden);
+    assert.deepEqual(seat.cards, state.gameType === 'niuniu' && seat.inRound ? Array(5).fill(hidden) : hidden);
     assert.equal(seat.hand ?? seat.handType, undefined);
   }
 }
@@ -250,7 +250,8 @@ async function grabNiuniu(api: Client, roomId: string) {
   assert.equal(bet.phase, 'player_bet');
   assert.deepEqual(bet.bankerCandidates, ['3', '4']);
   assert.ok(bet.bankerCandidates.includes(bet.bankerId));
-  assert.equal(bet.seats.find((seat: any) => seat.playerId === '4').cards.length, 4);
+  hiddenSeats(bet);
+  hiddenSeats(await api.state(3, roomId));
   hiddenSeats(await api.state(5, roomId));
   return Number(bet.bankerId);
 }
@@ -269,7 +270,7 @@ async function playNiuniu(api: Client, roomId: string, bankerId: number) {
   strictLedger(settled, 'roundResults');
 }
 
-for (const [platform, start] of [['海外云函数', startCloud], ['本地 Express / Socket.IO / SQLite', startLocal]] as const) {
+for (const [platform, start] of [['Cloudflare Worker', startCloud], ['本地 Express / Socket.IO / SQLite', startLocal]] as const) {
   describe(`${platform}三玩法集成`, () => {
     it('三房并存，活动隔离，两种零豆玩法全员准备、结算和解散严格零和', { timeout: 15_000 }, async t => {
       const target = await start(t);
@@ -285,8 +286,8 @@ for (const [platform, start] of [['海外云函数', startCloud], ['本地 Expre
       hiddenSeats(zjhStarted);
       await target.rigZhajinhua(zjh);
       const nnStarted = await readyLedger(api, 'niuniu', nn);
-      assert.equal(nnStarted.seats.find((seat: any) => seat.playerId === '4').cards.length, 4);
-      assert.deepEqual(nnStarted.seats.find((seat: any) => seat.playerId === '3').cards, hidden);
+      hiddenSeats(nnStarted);
+      hiddenSeats(await api.state(3, nn));
 
       if ('watch' in target) {
         const pushSocket = await target.watch(1, push);
@@ -325,7 +326,9 @@ for (const [platform, start] of [['海外云函数', startCloud], ['本地 Expre
       assert.equal((await api.state(1, push)).accepted, 0);
       const bet = (await api.action(4, nn, 'NN_GRAB_BANKER', { multiplier: 2 })).state;
       await playZhajinhua(api, zjh);
-      assert.equal((await api.state(3, nn)).phase, 'player_bet');
+      assert.equal(bet.phase, 'player_bet');
+      hiddenSeats(bet);
+      hiddenSeats(await api.state(3, nn));
       await playNiuniu(api, nn, Number(bet.bankerId));
       for (const [id, roomId] of [[2, zjh], [3, nn]] as const) {
         const closed = (await api.action(id, roomId, 'DISSOLVE_ROOM')).state;
@@ -433,6 +436,7 @@ describe('海外管理后台路由', () => {
     assert.equal(niuniuPreview.phase, 'grab_banker');
     assert.equal(niuniuPreview.phaseLabel, '抢庄');
     assert.equal(niuniuPreview.bankerId, null);
+    assert.equal(niuniuPreview.niuniu.visibilityNote, '盲抢阶段（玩家尚未看牌）');
     assert.equal(niuniuPreview.niuniu.seats.length, 2);
     for (const seat of niuniuPreview.niuniu.seats) {
       assert.equal(seat.cards.length, 5);
@@ -442,7 +446,7 @@ describe('海外管理后台路由', () => {
       const hand = evaluateNiuniu(seat.cards, false);
       assert.deepEqual([seat.hand.type, seat.hand.multiplier], [hand.type, hand.multiplier]);
       const own = (await api.state(Number(seat.userId), nn)).seats.find((entry: any) => entry.playerId === seat.userId);
-      assert.deepEqual(seat.cards.slice(0, 4), own.cards);
+      assert.deepEqual(own.cards, Array(5).fill(hidden));
     }
     const banker = await grabNiuniu(api, nn);
     const niuniuBet = await detail(nn);
@@ -565,6 +569,8 @@ describe('管理后台收尾：邀请码、删房与删用户', () => {
   });
 
   it('管理员删除指定对局：目标消失、其他房间零改动、审计写入', async t => {
+    const now = Date.now();
+    t.mock.method(Date, 'now', () => now);
     const target = await startCloud(t);
     const api = client(target);
     const { token } = await api.call(null, '/admin/login', { username: 'fixture-admin', password: adminPassword });

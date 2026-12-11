@@ -1,11 +1,12 @@
 import type { GameAction, GameState } from '../types'
-import { request } from './api'
+import { ApiError, request } from './api'
 
 type GameHandlers = {
   onState: (state: GameState) => void
   onError: (message: string) => void
   onToast: (message: string) => void
   onRoomDissolved?: (state: GameState) => void
+  onRoomMissing?: () => void
   onConnectionChange?: (connected: boolean) => void
 }
 
@@ -121,6 +122,12 @@ async function pollState(current: Connection) {
     deliverState(current, gameStateFromResponse(response))
   } catch (reason) {
     if (!current.active || current.actionsInFlight > 0 || generation !== current.pollGeneration || sequence !== current.requestSequence || controller.signal.aborted) return
+    if (reason instanceof ApiError && reason.status === 404) {
+      setConnectionStatus(current, false)
+      disconnectGame()
+      current.handlers.onRoomMissing?.()
+      return
+    }
     // 弱网时轻量退避，避免失败请求挤占带宽。
     current.failures += 1
     setConnectionStatus(current, false)

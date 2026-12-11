@@ -46,7 +46,7 @@ export function isOnline(member: RoomSnapshot['players'][string], now: number) {
 export function touchPresence(game: Pick<NiuniuGame, 'players' | 'ready'>, userId: number, now: number) {
   const member = game.players[userId];
   if (!member || member.left) return false;
-  if (member.connected && (member.lastSeen === undefined || now - member.lastSeen < 10_000)) return false;
+  if (member.connected && member.lastSeen !== undefined && now - member.lastSeen < 10_000) return false;
   // A reconnect after the presence window requires a fresh ready action.
   if (!isOnline(member, now)) delete game.ready?.[userId];
   Object.assign(member, { connected: true, lastSeen: now });
@@ -79,8 +79,7 @@ function startIfReady(game: NiuniuGame, config: NiuniuConfig, now: number, ready
   }
   const deck = shuffleDeck();
   game.lastRound = {
-    seats: Object.fromEntries(members.map(member => [member.userId, { cards: deck.splice(0, 4) }])),
-    deck,
+    seats: Object.fromEntries(members.map(member => [member.userId, { cards: deck.splice(0, 5) }])),
   };
   if (game.phase === 'settled') game.round++;
   delete game.bankerId;
@@ -99,10 +98,10 @@ function chooseBanker(game: NiuniuGame, now: number) {
   transition(game, 'player_bet', now);
 }
 
-function dealFifth(game: NiuniuGame, config: NiuniuConfig, now: number) {
+function revealHands(game: NiuniuGame, config: NiuniuConfig, now: number) {
   const round = game.lastRound!;
   for (const [, seat] of seats(game)) {
-    seat.cards.push(round.deck!.shift()!);
+    if (seat.cards.length === 4) seat.cards.push(round.deck!.shift()!);
     seat.hand = evaluateHand(seat.cards, config.enableSpecialHands);
   }
   delete round.deck;
@@ -161,7 +160,7 @@ export function advance(game: NiuniuGame, config: NiuniuConfig, now: number) {
       for (const [id, seat] of seats(game)) {
         if (Number(id) !== game.bankerId) seat.betMultiplier ??= Math.min(...config.betMultipliers) as Seat['betMultiplier'];
       }
-      dealFifth(game, config, deadline);
+      revealHands(game, config, deadline);
     } else if (game.phase === 'show_cards') {
       for (const [, seat] of seats(game)) seat.shown = true;
       settle(game, config);
@@ -195,7 +194,7 @@ export function play(game: NiuniuGame, config: NiuniuConfig, userId: number, act
     const valid = config.betMultipliers.find(value => value === multiplier);
     if (valid === undefined) throw new NiuniuError(400, '下注倍数无效');
     seat.betMultiplier = valid;
-    if (seats(game).every(([id, entry]) => Number(id) === game.bankerId || entry.betMultiplier !== undefined)) dealFifth(game, config, now);
+    if (seats(game).every(([id, entry]) => Number(id) === game.bankerId || entry.betMultiplier !== undefined)) revealHands(game, config, now);
   } else if ((type === 'NN_SHOW' || type === 'NN_SHOW_CARDS') && game.phase === 'show_cards' && !seat.shown) {
     seat.shown = true;
     if (seats(game).every(([, entry]) => entry.shown)) settle(game, config);

@@ -8,6 +8,7 @@ import { PlayingCard } from './PlayingCard'
 import { RulesModal } from './RulesModal'
 import { Seat, seatNames } from './Seat'
 import { ThemeToggle, type Theme } from './ThemeToggle'
+import { useRoomVoice, VoiceAvatar, VoiceControl } from './VoiceControl'
 
 const gateNames: Record<GateId, string> = { heaven: '天门', exit: '出门', end: '末门' }
 const gateOrder: GateId[] = ['exit', 'heaven', 'end']
@@ -43,6 +44,8 @@ export function TableScreen({ state, room, role, toast, onLeave, onDissolve, con
   const banker = state.players.find(player => player.id === state.bankerId)
   const isRoomHost = room.host.id === state.selfId
   const isSpectator = role === 'spectator'
+  const voice = useRoomVoice(state.roomId, isSpectator, toast)
+  const speakers = state.players.filter(player => voice.state.speaking.has(player.id))
   const isBanker = self?.id === state.bankerId
   const hasBet = gateOrder.some(gate => state.gates[gate].bets.some(bet => bet.playerId === self?.id))
   const myBets = gateOrder.flatMap(gate => state.gates[gate].bets).filter(bet => bet.playerId === self?.id)
@@ -123,7 +126,10 @@ export function TableScreen({ state, room, role, toast, onLeave, onDissolve, con
 
   function confirmLeave() {
     setDrawerOpen(false)
-    if (confirm(isSpectator ? '结束旁观并返回大厅？' : '主动离开不会撤销本局已生效的下注，确定返回大厅？')) void onLeave()
+    if (confirm(isSpectator ? '结束旁观并返回大厅？' : '主动离开不会撤销本局已生效的下注，确定返回大厅？')) {
+      void voice.controller.close()
+      void onLeave()
+    }
   }
 
   function confirmDissolve() {
@@ -150,6 +156,7 @@ export function TableScreen({ state, room, role, toast, onLeave, onDissolve, con
         <div className="top-actions">
           <span className="beans-pill">{isSpectator ? '旁观' : `${self?.beans.toLocaleString() ?? 0} 豆`}</span>
           <button type="button" className="table-rules-button" onClick={() => setRulesOpen(true)}>规则</button>
+          <VoiceControl voice={voice} players={state.players} />
           <ThemeToggle theme={theme} onToggle={onToggleTheme} />
           <button type="button" className="glass-circle" aria-label="打开牌桌抽屉" onClick={() => setDrawerOpen(true)}>
             <MoreHorizontal />
@@ -164,7 +171,12 @@ export function TableScreen({ state, room, role, toast, onLeave, onDissolve, con
 
       <div className="table-body">
         <div className="capacity-pill">
-          <span>接注 {state.accepted.toLocaleString()} / {state.limit.toLocaleString()}</span>
+          <div className="push-capacity-status">
+            <span>接注 {state.accepted.toLocaleString()} / {state.limit.toLocaleString()}</span>
+            {speakers.length > 0 && <span className="push-voice-speakers" aria-label="正在说话">
+              {speakers.map(player => <VoiceAvatar key={player.id} player={player} speaking />)}
+            </span>}
+          </div>
           <div className="capacity-track"><i style={{ width: `${capacityPercent}%` }} /></div>
         </div>
 
@@ -410,7 +422,8 @@ export function TableScreen({ state, room, role, toast, onLeave, onDissolve, con
                 const isBankerRow = player.isBanker || player.id === state.bankerId
                 return (
                   <li key={player.id}>
-                    <span className={`avatar ${player.online ? '' : 'offline'}`}>{player.name.slice(-1)}</span>
+                    <VoiceAvatar player={player} speaking={voice.state.speaking.has(player.id)}
+                      className={`avatar ${player.online ? '' : 'offline'}`} />
                     <div className="player-copy">
                       <b>
                         {player.name}

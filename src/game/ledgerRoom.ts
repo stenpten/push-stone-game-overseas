@@ -175,7 +175,7 @@ export class LedgerRoom implements RoomEngine {
       const status = next.phase === 'dissolved' ? 'dissolved' : 'active';
       this.db.prepare('UPDATE games SET state_json=?,status=?,updated_at=CURRENT_TIMESTAMP WHERE id=?')
         .run(JSON.stringify(next), status, this.gameId);
-      this.db.prepare('UPDATE rooms SET status=?,updated_at=CURRENT_TIMESTAMP WHERE id=?').run(status, this.room.id);
+      this.db.prepare("UPDATE rooms SET status=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status<>'idle_deleted'").run(status, this.room.id);
     });
     this.state = next;
     return true;

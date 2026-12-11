@@ -164,7 +164,7 @@ export interface NiuniuState extends SharedGameState {
 
 export interface NiuniuSeat {
   playerId: string
-  cards: Card[] | HiddenCard
+  cards: CardView[] | HiddenCard
   ready: boolean
   inRound: boolean
   shown: boolean
@@ -367,6 +367,7 @@ export interface AdminZhajinhuaRoom extends AdminDebugMode<'zhajinhua'> {
 
 export interface AdminNiuniuRoom extends AdminDebugMode<'niuniu'> {
   niuniu: {
+    visibilityNote?: string
     bankerMultiplier: number | null
     bankerCandidates: string[]
     seats: {

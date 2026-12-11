@@ -12,8 +12,9 @@ import { createApp } from '../src/server.js';
 import { evaluateHand } from '../src/game/modes/niuniu/rules.js';
 import type { RoomAction } from '../src/game/roomTypes.js';
 import type { NiuniuState } from '../frontend/src/types.js';
-import * as cloud from '../cloud-deploy-release-v32-admin/cloud-functions/_shared/roomManager.js';
+import * as cloud from '../cloudflare-deploy/src/_shared/roomManager.js';
 
+const backs = Array.from({ length: 5 }, () => ({ hidden: true }));
 const ids = Array.from({ length: 12 }, (_, index) => index + 1);
 const config = { baseScore: 10, maxGrabMultiplier: 3, betMultipliers: [1, 2, 4, 8], enableSpecialHands: true };
 type Play = (id: number, type: string, payload?: Record<string, unknown>, requestId?: string) => Promise<unknown>;
@@ -57,7 +58,7 @@ function setup(t: TestContext, target: '本地' | '云端', settings = config) {
 
 function hidden(state: NiuniuState) {
   for (const seat of state.seats) {
-    assert.deepEqual(seat.cards, { hidden: true });
+    assert.deepEqual(seat.cards, seat.inRound ? backs : { hidden: true });
     assert.equal(seat.hand, undefined);
   }
   assert.ok(!JSON.stringify(state).includes('"deck"'));
@@ -67,6 +68,7 @@ function faces(state: NiuniuState, player: number, expected: number) {
   const cards = state.seats.find(seat => seat.playerId === String(player))?.cards;
   assert.ok(Array.isArray(cards));
   assert.equal(cards.length, expected);
+  assert.ok(cards.every(card => !card.hidden && card.rank > 0));
   return cards;
 }
 
@@ -93,8 +95,7 @@ for (const target of ['本地', '云端'] as const) {
         hidden(game.view(12));
         for (const id of players) {
           const state = game.view(id);
-          faces(state, id, 4);
-          for (const seat of state.seats.filter(row => row.playerId !== String(id))) assert.deepEqual(seat.cards, { hidden: true });
+          hidden(state);
           assert.ok(state.players.every(player => player.beans === 0));
           assert.ok(state.seats.every(seat => seat.hand === undefined));
         }
@@ -116,7 +117,7 @@ for (const target of ['本地', '云端'] as const) {
       assert.ok(game.view(1).players.every(player => player.beans === 0));
     });
 
-    it('逐阶段推进，15 秒到期托管，补牌前仅自己可看四张', async t => {
+    it('逐阶段推进，15 秒到期托管，盲抢和押豆全员盖牌，亮牌时分别公开', async t => {
       const game = setup(t, target);
       await game.join(2);
       await game.join(3, 'spectator');
@@ -133,8 +134,8 @@ for (const target of ['本地', '云端'] as const) {
       assert.equal(betting.bankerMultiplier, 1);
       assert.deepEqual(betting.bankerCandidates, ['1', '2']);
       assert.ok(betting.seats.every(seat => seat.grabMultiplier === 0));
-      faces(betting, 1, 4);
-      assert.deepEqual(betting.seats[1]?.cards, { hidden: true });
+      hidden(betting);
+      hidden(game.view(2));
       hidden(game.view(3));
       await assert.rejects(game.play(Number(betting.bankerId), 'NN_BET', { multiplier: 1 }), expectStatus(409));
       await game.advance(14_999);
@@ -142,12 +143,13 @@ for (const target of ['本地', '云端'] as const) {
       await game.advance(1);
       assert.equal(game.view(1).phase, 'show_cards');
       assert.equal(game.view(1).seats.find(seat => seat.playerId !== betting.bankerId)?.betMultiplier, 1);
-      assert.deepEqual(faces(game.view(1), 1, 5).slice(0, 4), faces(betting, 1, 4));
-      assert.ok(game.view(1).seats[0]?.hand);
-      assert.deepEqual(game.view(1).seats[1]?.cards, { hidden: true });
+      const hand = evaluateHand(faces(game.view(1), 1, 5), true);
+      const { type, level, multiplier, niuIndices } = hand;
+      assert.deepEqual(game.view(1).seats[0]?.hand, JSON.parse(JSON.stringify({ type, level, multiplier, niuIndices })));
+      assert.deepEqual(game.view(1).seats[1]?.cards, backs);
       await game.play(2, 'NN_SHOW');
       faces(game.view(1), 2, 5);
-      assert.deepEqual(game.view(2).seats[0]?.cards, { hidden: true });
+      assert.deepEqual(game.view(2).seats[0]?.cards, backs);
       hidden(game.view(3));
       await game.advance(14_999);
       assert.equal(game.view(1).phase, 'show_cards');
@@ -225,7 +227,7 @@ for (const target of ['本地', '云端'] as const) {
       assert.equal(game.view(1).phase, 'settled');
       await game.play(3, 'PLAYER_READY', { ready: true });
       assert.equal(game.view(3).round, 2);
-      faces(game.view(3), 3, 4);
+      hidden(game.view(3));
     });
 
     it('按赢家牌型结算全额正负分，多局累计严格零和及幂等解散', async t => {
@@ -285,7 +287,7 @@ it('云端牛牛核心模块与 TypeScript 源码的编译结果一致', () => {
   for (const name of ['engine', 'rules', 'view']) {
     const source = readFileSync(new URL('../src/game/modes/niuniu/' + name + '.ts', import.meta.url), 'utf8');
     const compiled = ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2023, module: ts.ModuleKind.ESNext } });
-    const cloudSource = readFileSync(new URL('../cloud-deploy-release-v32-admin/cloud-functions/_shared/modes/niuniu/' + name + '.js', import.meta.url), 'utf8');
+    const cloudSource = readFileSync(new URL('../cloudflare-deploy/src/_shared/modes/niuniu/' + name + '.js', import.meta.url), 'utf8');
     assert.equal(cloudSource.replace(/\r\n/g, '\n'), compiled.outputText, name);
   }
 });
@@ -337,13 +339,12 @@ it('本地 REST 动作和 Socket.IO 广播按各自身份返回同一局的隔�
   })]);
   const { state } = await call(1, '/game/action', { roomId: room.id, type: 'PLAYER_READY', payload: { ready: true }, requestId: 'rest-ready' });
   assert.equal(state.phase, 'grab_banker');
-  faces(state, 1, 4);
+  hidden(state);
   const spectator = await call(3, '/game/state?roomId=' + room.id);
   hidden(spectator.state);
   for (let retry = 0; retry < 30 && states.at(-1)?.phase !== 'grab_banker'; retry++) {
     await new Promise(resolve => setTimeout(resolve, 20));
   }
   const broadcast = states.at(-1)!;
-  faces(broadcast, 2, 4);
-  assert.deepEqual(broadcast.seats[0]?.cards, { hidden: true });
+  hidden(broadcast);
 });

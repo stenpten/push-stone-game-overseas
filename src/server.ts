@@ -15,6 +15,7 @@ import { ZodError } from 'zod';
 import { RoomManager } from './game/roomManager.js';
 import { joinRole, readAction, requestRoomId, RoomError } from './game/roomTypes.js';
 import { configureSocket } from './socket/index.js';
+import { issueRoomVoiceToken } from '../cloudflare-deploy/src/_shared/agoraToken.js';
 
 export function createApp(options: { db?: GameDatabase } = {}) {
   const app = express();
@@ -33,6 +34,15 @@ export function createApp(options: { db?: GameDatabase } = {}) {
   const io = new Server(httpServer, { cors: { origin, credentials: true }, transports: ['websocket', 'polling'] });
   const realtime = configureSocket(io, db, rooms);
   const auth = authMiddleware(db);
+  app.post('/api/voice/token', auth, roomRoute(async (req, res) => {
+    const appId = process.env.AGORA_APP_ID;
+    const appCertificate = process.env.AGORA_APP_CERTIFICATE;
+    if (!appId || !appCertificate) throw new RoomError(503, '房内语音服务尚未配置');
+    const roomId = requestRoomId(req.body?.roomId ?? null);
+    const userId = req.user!.id;
+    const memberRole = rooms.voiceMemberRole(roomId, userId);
+    res.json(await issueRoomVoiceToken({ appId, appCertificate, roomId, userId, memberRole }));
+  }));
   app.get('/api/rooms', auth, roomRoute((req, res) => res.json({ rooms: rooms.list(req.user!.id) })));
   app.post('/api/rooms', auth, roomRoute(async (req, res) => {
     res.status(201).json(await rooms.create(req.user!, req.body ?? {}));

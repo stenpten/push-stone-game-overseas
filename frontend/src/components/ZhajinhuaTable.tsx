@@ -11,6 +11,7 @@ import { MusicToggle } from './MusicControl'
 import { PlayingCard } from './PlayingCard'
 import { RulesModal } from './RulesModal'
 import { ThemeToggle, type Theme } from './ThemeToggle'
+import { useRoomVoice, VoiceAvatar, VoiceControl } from './VoiceControl'
 import './table-shell.css'
 import './ZhajinhuaTable.css'
 
@@ -46,7 +47,9 @@ function useCountdown(state: ZhajinhuaState) {
   return state.remainingMs === null ? null : remaining ?? state.remainingMs
 }
 
-function Seat({ player, seat, state, remaining }: { player: Player; seat: ZhajinhuaSeat; state: ZhajinhuaState; remaining: number | null }) {
+function Seat({ player, seat, state, remaining, speaking }: {
+  player: Player; seat: ZhajinhuaSeat; state: ZhajinhuaState; remaining: number | null; speaking: boolean
+}) {
   const active = state.turnPlayerId === player.id
   const visible = Array.isArray(seat.cards)
   const folded = seat.status === 'folded' || seat.status === 'compared_out'
@@ -63,7 +66,7 @@ function Seat({ player, seat, state, remaining }: { player: Player; seat: Zhajin
       {active && remaining !== null && <span className="tbl-flag accent">{Math.ceil(remaining / 1000)} 秒</span>}
       {!active && bonus && <span className="tbl-flag">有喜</span>}
       <div className="tbl-seat-head">
-        <span className="tbl-avatar" aria-hidden="true">{player.name.slice(0, 1)}</span>
+        <VoiceAvatar className="tbl-avatar" player={player} speaking={speaking} />
         <span className="tbl-seat-id">
           <b title={player.name}>{player.name}</b>
           {result && <span className={'tbl-net ' + amountClass(result.net)} title={signed(result.net) + ' 豆'}>{signed(result.net)}</span>}
@@ -89,6 +92,7 @@ export function ZhajinhuaTable({ state, theme, connected, onToggleTheme, onLeave
   const orientation = useOrientation()
   const nameOf = (id?: string) => state.players.find(player => player.id === id)?.name ?? '牌友'
   const self = state.players.find(player => player.id === state.selfId)
+  const voice = useRoomVoice(state.roomId, self?.role !== 'player', toast)
   const ownSeat = state.seats.find(seat => seat.playerId === state.selfId)
   const awaiting = state.phase === 'waiting' || state.phase === 'settled'
   const betting = state.phase === 'betting_turn'
@@ -148,7 +152,8 @@ export function ZhajinhuaTable({ state, theme, connected, onToggleTheme, onLeave
   }
 
   const renderSeat = ({ player, seat }: (typeof seated)[number]) => (
-    <Seat key={player.id} player={player} seat={seat} state={state} remaining={remaining} />
+    <Seat key={player.id} player={player} seat={seat} state={state} remaining={remaining}
+      speaking={voice.state.speaking.has(player.id)} />
   )
   const close = () => setDialog(null)
   const prompt = !connected ? '连接中，正在刷新牌桌' : self?.pendingSeat ? '本局旁观，结算后自动入座'
@@ -167,7 +172,7 @@ export function ZhajinhuaTable({ state, theme, connected, onToggleTheme, onLeave
     <LandscapeGuard>
       <main className="tbl zjh-table" data-orient={orientation}>
         <header className="tbl-topbar">
-          <button type="button" className="glass-circle" aria-label="返回大厅" onClick={onLeave}><ChevronLeft /></button>
+          <button type="button" className="glass-circle" aria-label="返回大厅" onClick={() => { void voice.controller.close(); onLeave() }}><ChevronLeft /></button>
           <div className="tbl-room">
             <h1>炸金花 · 第 {state.round} 局</h1>
             <p title={rules}>{rules}</p>
@@ -175,6 +180,7 @@ export function ZhajinhuaTable({ state, theme, connected, onToggleTheme, onLeave
           <nav className="tbl-tools" aria-label="牌桌选项">
             <button type="button" className="table-rules-button" onClick={() => setDialog('rules')}>规则</button>
             <MusicToggle />
+            <VoiceControl voice={voice} players={members} />
             <ThemeToggle theme={theme} onToggle={onToggleTheme} />
             <FullscreenButton />
             <button type="button" className="glass-circle tbl-members-count" aria-label={`房间成员 ${members.length} 人`} onClick={() => setDialog('members')}>
@@ -228,6 +234,7 @@ export function ZhajinhuaTable({ state, theme, connected, onToggleTheme, onLeave
           <div className="tbl-dock-body">
             <div className="tbl-dock-info">
               <div className="tbl-dock-title">
+                {self && <VoiceAvatar className="tbl-avatar" player={self} speaking={voice.state.speaking.has(self.id)} />}
                 <span>我（{selfStatus}）</span>
                 {bonusHint && <span className="tbl-badge gold">首轮闷 · 可有喜</span>}
               </div>
@@ -288,6 +295,7 @@ export function ZhajinhuaTable({ state, theme, connected, onToggleTheme, onLeave
           </header>
           {dialog === 'members' && <>
             <ul className="zjh-members">{members.map(player => <li key={player.id}>
+              <VoiceAvatar player={player} speaking={voice.state.speaking.has(player.id)} />
               <b>{player.name}{player.isSelf ? '（你）' : ''}</b>
               <span>{player.id === state.ownerId ? '房主' : player.pendingSeat ? '下局入座' : player.role === 'spectator' ? '旁观' : '参战'} · {player.online ? '在线' : '离线'}</span>
               {player.role === 'player' && (self?.role === 'player' || settled) && <span>{signed(player.beans)} 豆</span>}

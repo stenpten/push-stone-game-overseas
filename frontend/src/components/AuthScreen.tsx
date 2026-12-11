@@ -24,18 +24,34 @@ export function AuthScreen({
   const [mode, setMode] = useState<'login' | 'register'>('login')
   const [name, setName] = useState('')
   const [password, setPassword] = useState('')
+  const [confirmPassword, setConfirmPassword] = useState('')
+  const [confirmTouched, setConfirmTouched] = useState(false)
   const [inviteCode, setInviteCode] = useState('')
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const mismatch = mode === 'register' && confirmTouched && confirmPassword !== password
+
+  function switchMode(next: typeof mode) {
+    setMode(next)
+    setError('')
+    if (next === 'login') {
+      setConfirmPassword('')
+      setConfirmTouched(false)
+    }
+  }
 
   async function submit(event: FormEvent) {
     event.preventDefault()
-    setBusy(true)
     setError('')
+    if (mode === 'register' && confirmPassword !== password) {
+      setConfirmTouched(true)
+      return
+    }
+    setBusy(true)
     try {
       const result = mode === 'login'
         ? await api.login(name.trim(), password)
-        : await api.register(name.trim(), password, inviteCode.trim())
+        : await api.register(name.trim(), password, inviteCode.trim(), confirmPassword)
       if (result.token) api.setToken(result.token)
       api.markSession()
       onAuthenticated(result.user)
@@ -66,8 +82,8 @@ export function AuthScreen({
 
         <section className="glass-island auth-panel">
           <div className="segmented auth-tabs" role="tablist">
-            <button type="button" role="tab" aria-selected={mode === 'login'} className={mode === 'login' ? 'active' : ''} onClick={() => { setMode('login'); setError('') }}>登录</button>
-            <button type="button" role="tab" aria-selected={mode === 'register'} className={mode === 'register' ? 'active' : ''} onClick={() => { setMode('register'); setError('') }}>注册</button>
+            <button type="button" role="tab" aria-selected={mode === 'login'} className={mode === 'login' ? 'active' : ''} onClick={() => switchMode('login')}>登录</button>
+            <button type="button" role="tab" aria-selected={mode === 'register'} className={mode === 'register' ? 'active' : ''} onClick={() => switchMode('register')}>注册</button>
           </div>
 
           <form onSubmit={submit}>
@@ -83,7 +99,7 @@ export function AuthScreen({
                 placeholder="输入你的好友昵称"
                 minLength={2}
                 maxLength={20}
-                pattern="[\u3400-\u9FFFA-Za-z0-9_-]{2,20}"
+                pattern="[\u3400-\u9FFFA-Za-z0-9_\x2D]{2,20}"
                 title="请输入 2–20 位中文、字母、数字、下划线或短横线"
                 required
               />
@@ -104,6 +120,23 @@ export function AuthScreen({
             </label>
             {mode === 'register' && (
               <label className="field">
+                <span>确认密码</span>
+                <input
+                  name="confirmPassword"
+                  type="password"
+                  autoComplete="new-password"
+                  value={confirmPassword}
+                  onChange={event => { setConfirmPassword(event.target.value); setConfirmTouched(true) }}
+                  onBlur={() => setConfirmTouched(true)}
+                  placeholder="再次输入密码"
+                  aria-required="true"
+                  aria-invalid={mismatch}
+                  aria-describedby={mismatch ? 'password-mismatch' : undefined}
+                />
+              </label>
+            )}
+            {mode === 'register' && (
+              <label className="field">
                 <span>好友邀请码</span>
                 <input
                   id="invite-code"
@@ -116,7 +149,8 @@ export function AuthScreen({
                 />
               </label>
             )}
-            {error && <div className="form-error" role="alert">{error}</div>}
+            {mismatch ? <div id="password-mismatch" className="form-error" role="alert">两次输入的密码不一致</div>
+              : error && <div className="form-error" role="alert">{error}</div>}
             <button type="submit" className="primary-capsule" disabled={busy}>
               {busy ? '正在验证…' : mode === 'login' ? '进入房间大厅' : '完成注册并进入大厅'}
             </button>

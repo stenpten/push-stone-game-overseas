@@ -32,6 +32,7 @@ export interface RoomRow {
   status: string;
   owner_user_id: number | null;
   created_at: string;
+  last_online_at: number | null;
   game_type: GameType;
   config_json: string;
 }

@@ -143,6 +143,7 @@ export function createDatabase(path = process.env.DB_PATH ?? './data/push-stone.
   ensureColumn(db, 'rooms', 'name', "TEXT NOT NULL DEFAULT '推大十好友局'");
   ensureColumn(db, 'rooms', 'game_type', "TEXT NOT NULL DEFAULT 'push_stone'");
   ensureColumn(db, 'rooms', 'config_json', "TEXT NOT NULL DEFAULT '{}'");
+  ensureColumn(db, 'rooms', 'last_online_at', 'INTEGER');
   db.prepare("UPDATE rooms SET name='推大十好友局' WHERE name='朋友牌桌'").run();
 
   inviteCodeInfo.set(db, initialiseInviteCode(db));

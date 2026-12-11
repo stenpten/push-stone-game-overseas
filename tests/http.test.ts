@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
+import { randomBytes } from 'node:crypto';
 import { afterEach, describe, it } from 'node:test';
 import { createDatabase } from '../src/db.js';
 import { createApp } from '../src/server.js';
 import { createSession } from '../src/auth.js';
-import { RoomManager } from '../src/game/roomManager.js';
+import { ROOM_IDLE_DELETE_MS, RoomManager } from '../src/game/roomManager.js';
 
 const resources: Array<() => void> = [];
 afterEach(() => {
@@ -49,6 +50,26 @@ describe('认证 HTTP API', () => {
     assert.deepEqual(await second.json(), { error: '账号人数已达上限（1 人）' });
   });
 
+  it('校验可选确认密码并允许恰好注册 30 人', async () => {
+    const { base } = await start();
+    const register = (id: number, confirmPassword?: unknown) => fetch(`${base}/api/auth/register`, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ name: `注册玩家${id}`, password: 'abcdefgh', confirmPassword, inviteCode: 'FRIENDS-ONLY' }),
+    });
+    for (const value of ['abcdefgi', null]) {
+      const mismatch = await register(1, value);
+      assert.equal(mismatch.status, 400);
+      assert.deepEqual(await mismatch.json(), { error: '两次输入的密码不一致' });
+    }
+    for (let id = 1; id <= 30; id++) {
+      const created = await register(id, id === 1 ? undefined : 'abcdefgh');
+      assert.equal(created.status, 201, await created.text());
+    }
+    const denied = await register(31, 'abcdefgh');
+    assert.equal(denied.status, 400);
+    assert.deepEqual(await denied.json(), { error: '账号人数已达上限（30 人）' });
+  });
+
   it('登录用户可修改唯一账号名称', async () => {
     const { base } = await start();
     const registered = await fetch(`${base}/api/auth/register`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name: '张三', password: 'abcdefgh', inviteCode: 'FRIENDS-ONLY' }) });
@@ -73,6 +94,70 @@ describe('认证 HTTP API', () => {
 });
 
 describe('本地多房间 HTTP API', () => {
+  it('空置满 30 分钟时清理，在线旁观者保留房间，重启后旧牌桌仍返回 404', async t => {
+    const { base, db } = await start();
+    let now = Date.now();
+    t.mock.method(Date, 'now', () => now);
+    for (const id of [1, 2, 3]) db.prepare("INSERT INTO users(id,username,password_hash,balance) VALUES (?,?,'unused',1000)").run(id, '空置测试' + id);
+    const tokens = [1, 2, 3].map(id => createSession(db, id));
+    const call = (id: number, path: string, body?: object) => fetch(base + '/api' + path, {
+      method: body ? 'POST' : 'GET', body: body && JSON.stringify(body),
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + tokens[id - 1] },
+    });
+    const { room: expired } = await (await call(1, '/rooms', { gameType: 'push_stone' })).json();
+    const { room: online } = await (await call(2, '/rooms', { gameType: 'niuniu' })).json();
+    const created = db.prepare('SELECT last_online_at FROM rooms WHERE slug=?').get(expired.id);
+    assert.deepEqual(created, { last_online_at: now });
+    now += ROOM_IDLE_DELETE_MS - 1000;
+    assert.equal((await (await call(1, '/rooms')).json()).rooms.length, 2);
+    assert.equal((await call(3, '/game/join', { roomId: online.id, role: 'spectator' })).status, 200);
+    db.prepare('UPDATE rooms SET last_online_at=NULL WHERE slug=?').run(expired.id); // Legacy SQLite row.
+    now += 1000;
+    const list = await (await call(1, '/rooms')).json();
+    assert.deepEqual(list.rooms.map((room: { id: string }) => room.id), [online.id]);
+    assert.equal((await call(1, '/game/state?roomId=' + expired.id)).status, 404);
+    const restored = new RoomManager(db);
+    assert.throws(() => restored.engine(expired.id), { status: 404 });
+    assert.deepEqual(restored.purgeExpiredIdleRooms(now), []);
+  });
+
+  it('本地语音兼容接口在缺凭证时返回 503，有凭证时区分角色及未入房用户', async t => {
+    const { base, db } = await start();
+    const env = { app: process.env.AGORA_APP_ID, cert: process.env.AGORA_APP_CERTIFICATE };
+    t.after(() => {
+      if (env.app === undefined) delete process.env.AGORA_APP_ID;
+      else process.env.AGORA_APP_ID = env.app;
+      if (env.cert === undefined) delete process.env.AGORA_APP_CERTIFICATE;
+      else process.env.AGORA_APP_CERTIFICATE = env.cert;
+    });
+    delete process.env.AGORA_APP_CERTIFICATE;
+    for (const id of [1, 2, 3]) db.prepare("INSERT INTO users(id,username,password_hash,balance) VALUES (?,?,'unused',1000)").run(id, '语音测试' + id);
+    const tokens = [1, 2, 3].map(id => createSession(db, id));
+    const call = (id: number, path: string, body: object) => fetch(base + '/api' + path, {
+      method: 'POST', body: JSON.stringify(body),
+      headers: { 'Content-Type': 'application/json', ...(id ? { Authorization: 'Bearer ' + tokens[id - 1] } : {}) },
+    });
+    const { room } = await (await call(1, '/rooms', { gameType: 'zhajinhua' })).json();
+    const issue = (id: number) => call(id, '/voice/token', { roomId: room.id });
+    assert.equal((await issue(0)).status, 401);
+    const unavailable = await issue(1);
+    assert.equal(unavailable.status, 503);
+    assert.deepEqual(await unavailable.json(), { error: '房内语音服务尚未配置' });
+    process.env.AGORA_APP_ID = 'a'.repeat(32);
+    process.env.AGORA_APP_CERTIFICATE = randomBytes(16).toString('hex');
+    assert.equal((await issue(2)).status, 403);
+    assert.equal((await call(2, '/game/join', { roomId: room.id, role: 'spectator' })).status, 200);
+    for (const [id, canSpeak] of [[1, true], [2, false]] as const) {
+      const response = await issue(id);
+      assert.equal(response.status, 200);
+      const result = await response.json();
+      assert.equal(result.canSpeak, canSpeak);
+      assert.equal(result.uid, id);
+      assert.equal(result.channel, 'xk-' + room.id);
+      assert.match(result.token, /^007/);
+    }
+  });
+
   it('隔离玩法、房内余额与幂等记录，并从 SQLite 恢复配置', async () => {
     const { base, db } = await start();
     const players = Array.from({ length: 12 }, (_, index) => {

@@ -6,7 +6,7 @@ export function toClientState(game: NiuniuGame, viewerId: number, now: number, r
   const ownSeat = round?.seats[viewerId];
   const participant = game.players[viewerId]?.role === 'player';
   const finished = game.phase === 'settled' || game.phase === 'dissolved';
-  const fourCards = game.phase === 'grab_banker' || game.phase === 'player_bet';
+  const reveal = game.phase === 'show_cards' || finished;
   const seatIds = new Set([
     ...Object.keys(round?.seats ?? {}),
     ...Object.values(game.players).filter(member => !member.left && member.role === 'player').map(member => String(member.userId)),
@@ -28,12 +28,12 @@ export function toClientState(game: NiuniuGame, viewerId: number, now: number, r
     seats: [...seatIds].map(id => {
       const seat = round?.seats[id];
       const self = id === String(viewerId);
-      const visible = participant && ownSeat && seat && (self || (!fourCards && seat.shown));
-      const hand = visible && !fourCards ? seat.hand : undefined;
+      const visible = reveal && participant && ownSeat && seat && (self || seat.shown);
+      const hand = visible ? seat.hand : undefined;
       return {
         playerId: id, inRound: Boolean(seat), ready: Boolean(game.ready?.[id]) && isOnline(game.players[id]!, now),
         grabMultiplier: seat?.grabMultiplier, betMultiplier: seat?.betMultiplier, shown: Boolean(seat?.shown),
-        cards: visible ? seat.cards.slice(0, fourCards ? 4 : 5) : { hidden: true as const },
+        cards: visible ? seat.cards : seat ? Array.from({ length: 5 }, () => ({ hidden: true as const })) : { hidden: true as const },
         hand: hand && { type: hand.type, level: hand.level, multiplier: hand.multiplier, niuIndices: hand.niuIndices },
       };
     }),

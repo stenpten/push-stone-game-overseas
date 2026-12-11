@@ -74,7 +74,7 @@ export class GameEngine {
       this.state = this.newState(0);
       if (this.state.ownerId) {
         const owner = db.prepare('SELECT username FROM users WHERE id=?').get(this.state.ownerId) as { username: string };
-        this.state.players[this.state.ownerId] = { userId: this.state.ownerId, username: owner.username, connected: true, left: false, role: 'player' };
+        this.state.players[this.state.ownerId] = { userId: this.state.ownerId, username: owner.username, connected: true, left: false, role: 'player', lastSeen: Date.now() };
       }
       const result = db.prepare("INSERT INTO games(room_id,round_no,state_json,status) VALUES (?,1,?,'active')")
         .run(this.room.id, JSON.stringify(this.state));
@@ -110,7 +110,7 @@ export class GameEngine {
   private persist(): void {
     this.db.prepare("UPDATE games SET round_no=?,state_json=?,status=?,banker_user_id=?,updated_at=CURRENT_TIMESTAMP WHERE id=?")
       .run(this.state.round, JSON.stringify(this.state), this.state.phase === 'dissolved' ? 'dissolved' : 'active', this.state.bankerId ?? null, this.state.id);
-    this.db.prepare("UPDATE rooms SET owner_user_id=?,status=?,updated_at=CURRENT_TIMESTAMP WHERE id=?")
+    this.db.prepare("UPDATE rooms SET owner_user_id=?,status=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND status<>'idle_deleted'")
       .run(this.state.ownerId ?? null, this.state.phase === 'dissolved' ? 'dissolved' : 'active', this.room.id);
   }
 
@@ -143,7 +143,7 @@ export class GameEngine {
       const existing = this.state.players[userId];
       const returning = existing && !existing.left;
       const fixedRole = userId === this.state.ownerId ? 'player' : returning ? existing.role ?? 'player' : role;
-      this.state.players[userId] = { userId, username, connected: true, left: false, role: fixedRole };
+      this.state.players[userId] = { userId, username, connected: true, left: false, role: fixedRole, lastSeen: Date.now() };
       if (this.state.balanceMode === 'room-v2' && fixedRole === 'player' && userId !== this.state.ownerId) {
         (this.state.participantBalances ??= {})[userId] ??= 10000;
         (this.state.refillCount ??= {})[userId] ??= 0;
@@ -175,11 +175,23 @@ export class GameEngine {
     const previous = this.state.players[userId];
     if (!previous || previous.left) return this.join(userId, username, previous?.role);
     return this.atomic(() => {
-      Object.assign(previous, { username, connected: true });
+      Object.assign(previous, { username, connected: true, lastSeen: Date.now() });
       this.resumeFor(userId);
       audit(this.db, 'room.reconnect', { resumed: !this.state.paused }, this.state.id, userId);
       this.persist();
       return this.publicState(userId);
+    });
+  }
+
+  async heartbeat(userId: number, now: number) {
+    const member = this.state.players[userId];
+    if (!member || member.left || this.state.phase === 'dissolved') return false;
+    if (member.connected && member.lastSeen !== undefined && now - member.lastSeen < 10_000) return false;
+    return this.atomic(() => {
+      Object.assign(member, { connected: true, lastSeen: now });
+      this.resumeFor(userId);
+      this.persist();
+      return true;
     });
   }
 

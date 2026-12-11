@@ -10,11 +10,12 @@
   },
   "dependencies": {
     "@vitejs/plugin-react": "latest",
+    "agora-rtc-sdk-ng": "^4.24.10",
     "lucide-react": "latest",
-    "socket.io-client": "latest",
-    "vite": "latest",
     "react": "latest",
-    "react-dom": "latest"
+    "react-dom": "latest",
+    "socket.io-client": "latest",
+    "vite": "latest"
   },
   "devDependencies": {
     "@types/react": "latest",

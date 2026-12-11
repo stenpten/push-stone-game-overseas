@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { applyAction, applyActionOnce, createRoom, joinGame, listRooms, participantStats, pruneRoundHistory, runDueTimeouts, toClientState } from '../cloud-deploy-release-v32-admin/cloud-functions/_shared/engine.js';
-import { buildHand, compareGateToBanker } from '../cloud-deploy-release-v32-admin/cloud-functions/_shared/rules.js';
-import { seed, createBlankState } from '../cloud-deploy-release-v32-admin/cloud-functions/_shared/seed.js';
+import { applyAction, applyActionOnce, createRoom, joinGame, listRooms, participantStats, pruneRoundHistory, runDueTimeouts, toClientState } from '../cloudflare-deploy/src/_shared/engine.js';
+import { buildHand, compareGateToBanker } from '../cloudflare-deploy/src/_shared/rules.js';
+import { seed, createBlankState } from '../cloudflare-deploy/src/_shared/seed.js';
 
 function user(id: number) {
   return { id, username: `用户${id}`, balance: 1000, password_hash: 'test', created_at: '' };

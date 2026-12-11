@@ -4,6 +4,8 @@ import { z } from 'zod';
 import { audit, type GameDatabase, type UserRow } from '../db.js';
 import { authMiddleware, createSession, hashPassword, publicUser, revokeSession, sessionCookieOptions, SESSION_COOKIE, verifyPassword } from '../auth.js';
 
+const MAX_USERS = 30;
+
 const name = z.string().trim().min(2, '账号名称至少 2 个字符').max(20, '账号名称最多 20 个字符')
   .regex(/^[\p{Script=Han}A-Za-z0-9_-]+$/u, '账号名称只能包含中文、字母、数字、下划线或短横线');
 const credentials = z.object({
@@ -24,6 +26,9 @@ export function createAuthRouter(db: GameDatabase): Router {
   router.post('/register', (req, res) => {
     const parsed = credentials.and(z.object({ inviteCode: z.string().trim().min(1, '请输入初始码') })).safeParse(req.body);
     if (!parsed.success) return res.status(400).json({ error: parsed.error.issues[0]?.message ?? '参数错误' });
+    if (req.body.confirmPassword !== undefined && req.body.confirmPassword !== parsed.data.password) {
+      return res.status(400).json({ error: '两次输入的密码不一致' });
+    }
     const username = getUsername(parsed.data);
     const { password, inviteCode } = parsed.data;
     const configured = (db.prepare("SELECT value FROM app_config WHERE key='invite_code'").get() as { value: string }).value;
@@ -31,7 +36,7 @@ export function createAuthRouter(db: GameDatabase): Router {
     const expected = Buffer.from(configured);
     if (supplied.length !== expected.length || !cryptoSafeEqual(supplied, expected)) return res.status(403).json({ error: '初始码无效' });
 
-    const maxAccounts = positiveIntegerEnv('MAX_ACCOUNTS', 20);
+    const maxAccounts = Math.min(MAX_USERS, positiveIntegerEnv('MAX_ACCOUNTS', MAX_USERS));
     const initialBalance = positiveIntegerEnv('INITIAL_BALANCE', 1000);
     try {
       const user = db.transaction(() => {
