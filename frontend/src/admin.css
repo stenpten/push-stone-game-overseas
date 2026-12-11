@@ -47,6 +47,11 @@
   gap: 14px;
   padding: max(12px, env(safe-area-inset-top)) 12px max(20px, env(safe-area-inset-bottom));
 }
+@media (display-mode: standalone) and (orientation: portrait) and (pointer: coarse) {
+  .player-ui .admin-auth-screen,
+  .player-ui .admin-screen { padding-top: calc(env(safe-area-inset-top) + 22px); }
+  .player-ui .admin-back { top: calc(env(safe-area-inset-top) + 22px); }
+}
 .player-ui .admin-topbar {
   display: flex;
   align-items: center;

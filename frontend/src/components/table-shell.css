@@ -67,6 +67,10 @@
   overflow: hidden;
 }
 
+@media (display-mode: standalone) and (orientation: portrait) and (pointer: coarse) {
+  .player-ui .tbl:not([data-orient="landscape"]) { padding-top: calc(env(safe-area-inset-top) + 22px); }
+}
+
 .player-ui[data-theme="dark"] {
   --tbl-bg: radial-gradient(120% 60% at 50% -10%, #1B2130, transparent 62%), #080A0F;
   --tbl-felt: #12151D;

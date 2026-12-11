@@ -8,7 +8,7 @@ const STORAGE_KEY = 'push-stone-theme'
 /** 循环顺序：空间雾面浅色 → 午夜钛黑 → 永利翡翠金 → 回到浅色。 */
 const NEXT_THEME: Record<Theme, Theme> = { light: 'dark', dark: 'emerald', emerald: 'light' }
 
-const THEME_COLORS: Record<Theme, string> = { light: '#EEF3F9', dark: '#000000', emerald: '#061812' }
+const THEME_COLORS: Record<Theme, string> = { light: '#EEF2F7', dark: '#080A0F', emerald: '#061812' }
 
 const NEXT_LABELS: Record<Theme, string> = {
   light: '切换到午夜钛黑主题',
