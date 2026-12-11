@@ -472,11 +472,12 @@ async function gameAction(request, storeOverride) {
   const { store, user, current } = await authenticate(request, storeOverride);
   const now = Date.now();
   const roomId = validRoomId(action?.roomId ?? requestRoomId(request));
+  const dissolving = action?.type === 'DISSOLVE_ROOM';
   const { state, result } = await mutateState((next) => {
     const ledgerRoom = next.rooms?.[roomId]?.balanceMode === 'ledger-zero';
-    const presence = ledgerRoom && refreshPresence(next, user.id, now, roomId);
+    const presence = !dissolving && ledgerRoom && refreshPresence(next, user.id, now, roomId);
     const advanced = runDueTimeouts(next, now, roomId);
-    if (!ledgerRoom) refreshPresence(next, user.id, now, roomId);
+    if (!dissolving && !ledgerRoom) refreshPresence(next, user.id, now, roomId);
     const currentUser = requiredUser(next, user.id);
     try {
       const applied = applyActionOnce(next, currentUser, action, now, roomId);

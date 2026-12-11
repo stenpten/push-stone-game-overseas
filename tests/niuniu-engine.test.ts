@@ -268,7 +268,7 @@ for (const target of ['本地', '云端'] as const) {
         assert.equal(ledger.length, 6);
         assert.equal(ledger.reduce((sum, row) => sum + row.amount, 0), 0);
       }
-      await assert.rejects(game.play(2, 'DISSOLVE_ROOM'), expectStatus(400));
+      await assert.rejects(game.play(2, 'DISSOLVE_ROOM'), expectStatus(403));
       await game.play(1, 'DISSOLVE_ROOM', {}, 'dissolve');
       await game.play(1, 'DISSOLVE_ROOM', {}, 'dissolve');
       const final = game.view(4);

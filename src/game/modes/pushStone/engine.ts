@@ -584,7 +584,7 @@ export class GameEngine {
 
   dissolve(userId: number): Promise<void> {
     return this.atomic(() => {
-      if (this.state.bankerId !== userId) throw new Error('只有庄家能解散房间');
+      if (this.state.ownerId !== userId) throw new RoomError(403, '只有房主能解散房间');
       if (this.state.bets.some((bet) => !bet.settled)) throw new RoomError(409, '本局仍有未结算下注，完成结算后才能解散房间');
       this.state.participantStats = participantStats(this.db, this.state);
       this.state.phase = 'dissolved';

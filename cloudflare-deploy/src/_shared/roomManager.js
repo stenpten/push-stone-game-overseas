@@ -177,7 +177,7 @@ export function gameStateNeedsCommit(root, viewerId, now, roomId) {
 
 export function toClientState(root, viewerId, now = Date.now(), roomId) {
   const game = readGame(root, roomId);
-  requireViewer(game, viewerId);
+  if (game.status !== 'dissolved' || game.ownerId !== viewerId) requireViewer(game, viewerId);
   return getMode(game.gameType).toClientState(root, game, viewerId, now);
 }
 
@@ -196,16 +196,21 @@ function requireViewer(game, viewerId) {
 export function applyAction(root, user, action, now = Date.now(), roomId) {
   if (!action || typeof action !== 'object' || typeof action.type !== 'string') throw new HttpError(400, '无效游戏操作');
   const game = resolveGame(root, roomId);
-  if (game.balanceMode === 'ledger-zero' && game.phase === 'dissolved') throw new HttpError(410, '房间已解散');
+  if (game.phase === 'dissolved' && (action.type === 'DISSOLVE_ROOM' || game.balanceMode === 'ledger-zero')) {
+    throw new HttpError(410, '房间已解散');
+  }
+  const mode = getMode(game.gameType);
+  if (action.type === 'DISSOLVE_ROOM') {
+    dissolveRoom(root, game, user.id, mode, now);
+    return game;
+  }
   const member = game.players[user.id];
   if (!member || member.left) throw new HttpError(403, '请先进入房间');
   if (member.role === 'spectator' && action.type !== 'LEAVE_ROOM') throw new HttpError(403, '旁观者不能参与牌局操作');
   if (hasOnlineMember(game, now)) game.lastOnlineAt = Math.max(game.lastOnlineAt ?? 0, now);
-  const mode = getMode(game.gameType);
   const previous = game.completedRounds;
   const payload = action.payload && typeof action.payload === 'object' && !Array.isArray(action.payload) ? action.payload : {};
-  if (action.type === 'DISSOLVE_ROOM') dissolveRoom(root, game, user.id, mode, now);
-  else if (action.type === 'LEAVE_ROOM') {
+  if (action.type === 'LEAVE_ROOM') {
     if (mode.leave) mode.leave(root, user.id, now, game);
     else {
       const niuniu = game.gameType === 'niuniu';
@@ -256,7 +261,7 @@ export function applyActionOnce(root, user, action, now = Date.now(), roomId) {
 
 function dissolveRoom(root, game, userId, mode, now) {
   const isLedger = game.balanceMode === 'ledger-zero';
-  if ((isLedger ? game.ownerId : game.bankerId) !== userId) throw new HttpError(400, isLedger ? '只有房主能解散房间' : '只有庄家能解散房间');
+  if (game.ownerId !== userId) throw new HttpError(403, '只有房主能解散房间');
   if (isLedger && !['waiting', 'settled'].includes(game.phase)) throw new HttpError(409, '完成结算后才能解散房间');
   if (game.bets.some((bet) => !bet.settled)) throw new HttpError(409, '本局仍有未结算下注，完成结算后才能解散房间');
   game.participantStats = mode.summarize ? mode.summarize(root, game) : ledgerSummary(game);

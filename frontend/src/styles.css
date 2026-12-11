@@ -233,6 +233,7 @@ html:has(.player-ui[data-theme="emerald"]) { background: #061812; }
 }
 .player-ui .glass-circle svg { width: 18px; height: 18px; }
 .player-ui .glass-circle:active:not(:disabled) { transform: scale(.92); }
+.player-ui .top-actions { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; }
 .player-ui .music-toggle { color: color-mix(in srgb, var(--text-1) 68%, transparent); }
 .player-ui .music-toggle.playing { color: var(--accent); background: var(--accent-soft); }
 .player-ui .music-toggle:where(.has-label) {

@@ -299,7 +299,7 @@ for (const target of ['本地', '云端'] as const) {
       assert.deepEqual(game.ledger().map(row => row.detail.bonusNet), [10, -30, 10, 10]);
       assert.equal(game.ledger().reduce((sum, row) => sum + row.amount, 0), 0);
       assert.ok(game.accountBalances().every(balance => balance === 1000));
-      await assert.rejects(game.play(2, 'DISSOLVE_ROOM'), expectStatus(400));
+      await assert.rejects(game.play(2, 'DISSOLVE_ROOM'), expectStatus(target === '本地' ? 403 : 400));
       await game.play(1, 'DISSOLVE_ROOM', {}, 'dissolve');
       await game.play(1, 'DISSOLVE_ROOM', {}, 'dissolve');
       const dissolved = game.view(5);

@@ -179,6 +179,8 @@ async function playPushStone(api: Client, roomId: string, cloud: boolean) {
   await api.action(1, roomId, 'START_GAME');
   await api.action(1, roomId, 'SET_LIMIT', { limit: 20_000 });
   await api.action(player, roomId, 'PLACE_BET', { gate: 'heaven', amount: 10_000 });
+  const blocked = await api.action(1, roomId, 'DISSOLVE_ROOM', undefined, 409);
+  assert.match(blocked.error, /未结算下注/);
   for (const count of [1, 2]) {
     const refill = (await api.action(player, roomId, 'REFILL_BEANS')).state;
     assert.equal(self(refill).beans, 5000);
@@ -217,6 +219,8 @@ async function readyLedger(api: Client, game: 'zhajinhua' | 'niuniu', roomId: st
   assert.ok(waiting.players.every((player: any) => player.beans === 0));
   const started = (await api.action(4, roomId, 'PLAYER_READY', { ready: true })).state;
   assert.equal(started.phase, game === 'zhajinhua' ? 'betting_turn' : 'grab_banker');
+  const blocked = await api.action(first, roomId, 'DISSOLVE_ROOM', undefined, 409);
+  assert.match(blocked.error, /完成结算后才能解散房间/);
   hiddenSeats(await api.state(5, roomId));
   return started;
 }
@@ -272,6 +276,30 @@ async function playNiuniu(api: Client, roomId: string, bankerId: number) {
 
 for (const [platform, start] of [['Cloudflare Worker', startCloud], ['本地 Express / Socket.IO / SQLite', startLocal]] as const) {
   describe(`${platform}三玩法集成`, () => {
+    for (const gameType of gameTypes) {
+      it(`${gameType} 房主可在大厅解散新房或已离桌的房间，非房主返回 403`, async t => {
+        const api = client(await start(t));
+        const host = owner[gameType];
+        for (const leftTable of [false, true]) {
+          const { room: { id: roomId } } = await api.create(gameType);
+          if (leftTable) await api.action(host, roomId, 'LEAVE_ROOM');
+          const action = { roomId, type: 'DISSOLVE_ROOM', requestId: 'lobby-dissolve' };
+          const denied = { error: '只有房主能解散房间' };
+          assert.deepEqual(await api.call(4, '/game/action', action, 403), denied);
+          await api.join(4, roomId);
+          assert.deepEqual(await api.call(4, '/game/action', action, 403), denied);
+          const before = (await api.call(host, '/rooms')).rooms;
+          assert.equal(before.find((room: { id: string }) => room.id === roomId)?.ownerId, String(host));
+          const closed = await api.call(host, '/game/action', action);
+          assert.equal(closed.ok, true);
+          if (gameType === 'push_stone') assert.equal(closed.state.dissolved, true);
+          else assert.equal(closed.state.phase, 'dissolved');
+          assert.deepEqual(await api.call(host, '/game/action', action), closed);
+          assert.ok(!(await api.call(host, '/rooms')).rooms.some((room: { id: string }) => room.id === roomId));
+        }
+      });
+    }
+
     it('三房并存，活动隔离，两种零豆玩法全员准备、结算和解散严格零和', { timeout: 15_000 }, async t => {
       const target = await start(t);
       const api = client(target);

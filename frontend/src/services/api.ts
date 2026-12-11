@@ -73,6 +73,7 @@ function roomFromCloud(room: CloudRoom): RoomListItem {
   return {
     ...settings,
     id: room.id,
+    ownerId: String(room.ownerId),
     name: room.name,
     status: room.phase === 'dissolved' ? 'finished'
       : room.phase === 'waiting_start' || room.phase === 'waiting' || (room.phase === 'settled' && settings.gameType !== 'push_stone') ? 'open' : 'playing',
@@ -156,6 +157,9 @@ export const api = {
     })
     return { room, state: response.state, role: response.role ?? role }
   },
+  dissolveRoom: (roomId: string, requestId: string) => request<{ ok: true }>('/game/action', {
+    method: 'POST', body: JSON.stringify({ roomId, type: 'DISSOLVE_ROOM', requestId }),
+  }),
   state: async (roomId?: string) => {
     const query = roomId ? `?roomId=${encodeURIComponent(roomId)}` : ''
     const response = await request<StateResponse>(`/game/state${query}`)

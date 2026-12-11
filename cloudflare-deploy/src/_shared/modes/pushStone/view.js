@@ -18,8 +18,10 @@ export const phaseLabels = {
 
 export function toClientState(root, game, viewerId, now) {
   const viewer = game.players[viewerId];
-  if (!viewer || (viewer.left && game.status !== 'dissolved')) throw new HttpError(403, '请先进入房间');
-  const isSpectator = viewer.role === 'spectator';
+  if ((!viewer || viewer.left) && !(game.status === 'dissolved' && (viewer || game.ownerId === viewerId))) {
+    throw new HttpError(403, '请先进入房间');
+  }
+  const isSpectator = viewer?.role === 'spectator';
   const isBanker = viewerId === game.bankerId;
   const finished = game.phase === 'settled' || game.phase === 'dissolved';
   const players = Object.values(game.players).map((player) => ({

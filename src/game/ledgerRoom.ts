@@ -133,7 +133,7 @@ export class LedgerRoom implements RoomEngine {
         });
         return;
       case 'DISSOLVE_ROOM':
-        if (this.state.ownerId !== user.id) throw new RoomError(400, '只有房主能解散房间');
+        if (this.state.ownerId !== user.id) throw new RoomError(403, '只有房主能解散房间');
         if (!['waiting', 'settled'].includes(this.state.phase) || this.state.bets.some(bet => !bet.settled)) throw new RoomError(409, '完成结算后才能解散房间');
         this.update(next => {
           next.participantStats = settings.gameType === 'niuniu' ? niuniu.summarize(this.niuniuGame(next))

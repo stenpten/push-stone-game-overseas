@@ -42,7 +42,7 @@ const IDLE_PHASES = ['waiting_start', 'settled', 'paused', 'dissolved', 'waiting
 let connection: Connection | null = null
 let fallbackRequestIdSequence = 0
 
-function createRequestId(): string {
+export function createRequestId(): string {
   const browserGlobal = typeof globalThis === 'undefined' ? window : globalThis
 
   try {

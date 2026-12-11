@@ -199,10 +199,12 @@ export class RoomManager {
 
   async action(id: string, user: SessionUser, action: RoomAction, onAdvance?: (id: string) => void) {
     const engine = this.engine(id);
-    if (await this.refresh(id, user.id)) onAdvance?.(id);
+    const dissolving = action.type === 'DISSOLVE_ROOM';
+    if (await (dissolving ? engine.runDueTimeout() : this.refresh(id, user.id))) onAdvance?.(id);
     const execute = () => {
       const state = engine.snapshot();
       if (state.phase === 'dissolved') throw new RoomError(410, '房间已解散');
+      if (dissolving) return engine.action(user, action);
       const member = state.players[user.id];
       if (!member || member.left) throw new RoomError(403, '请先进入房间');
       if (member.role === 'spectator' && action.type !== 'LEAVE_ROOM') throw new RoomError(403, '旁观者不能参与牌局操作');
@@ -212,7 +214,7 @@ export class RoomManager {
     if (action.requestId) await engine.runOnce(`${user.id}:${action.requestId}`, execute);
     else await execute();
     await engine.runDueTimeout();
-    const state = action.type === 'LEAVE_ROOM' ? undefined : this.view(id, user.id);
+    const state = action.type === 'LEAVE_ROOM' ? undefined : dissolving ? engine.view(user.id) : this.view(id, user.id);
     if (engine.snapshot().phase === 'dissolved' && id !== 'friends-table') this.engines.delete(id);
     return { ok: true as const, state };
   }

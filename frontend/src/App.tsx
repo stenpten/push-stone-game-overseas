@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { AdminScreen } from './components/AdminScreen'
 import { AuthScreen } from './components/AuthScreen'
 import { LobbyScreen, ResultSummary } from './components/LobbyScreen'
@@ -41,6 +41,14 @@ function GameApp() {
   const [connected, setConnected] = useState(false)
   const [loading, setLoading] = useState(api.hasToken())
   const initialStateRef = useRef<GameState | null>(null)
+  const toastTimer = useRef<number | undefined>(undefined)
+  const showToast = useCallback((text: string) => {
+    window.clearTimeout(toastTimer.current)
+    setMessage(text)
+    toastTimer.current = window.setTimeout(() => setMessage(''), 3200)
+  }, [])
+
+  useEffect(() => () => window.clearTimeout(toastTimer.current), [])
 
   useEffect(() => {
     if (!api.hasToken()) return
@@ -70,8 +78,6 @@ function GameApp() {
       onConnectionChange: setConnected,
     }, initialState ?? undefined)
   }, [user, activeRoom?.room.id])
-
-  function showToast(text: string) { setMessage(text); window.setTimeout(() => setMessage(''), 3200) }
 
   function authenticated(currentUser: AuthUser) {
     setUser(currentUser)

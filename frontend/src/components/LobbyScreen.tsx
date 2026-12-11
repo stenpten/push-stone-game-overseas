@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { LoaderCircle, Plus, RefreshCw, UserRound, X } from 'lucide-react'
 import { api, ApiError, ROOM_CLOSED_MESSAGE } from '../services/api'
+import { createRequestId } from '../services/socket'
 import type { AuthUser, GameState, GameType, RoomListItem, RoomResultSummary, RoomRole } from '../types'
 import { gameLabels, gameTypes, roomRuleSummary } from '../lib/gameModes'
 import { GameDialog } from './GameDialog'
@@ -29,6 +30,8 @@ export function LobbyScreen({ user, onEnter, onRename, onLogout, toast, theme, o
   const [refreshing, setRefreshing] = useState(false)
   const [createOpen, setCreateOpen] = useState(false)
   const [createError, setCreateError] = useState('')
+  const [dissolveTarget, setDissolveTarget] = useState<{ room: RoomListItem; requestId: string } | null>(null)
+  const [dissolveError, setDissolveError] = useState('')
   const [gameType, setGameType] = useState<GameType>('push_stone')
   const [filter, setFilter] = useState<GameType | 'all'>('all')
   const [roomName, setRoomName] = useState(`${user.name}的牌桌`)
@@ -41,17 +44,18 @@ export function LobbyScreen({ user, onEnter, onRename, onLogout, toast, theme, o
     if (background && mountedRef.current) setRefreshing(true)
     const task = api.rooms()
       .then(nextRooms => {
-        if (mountedRef.current) setRooms(nextRooms)
+        if (mountedRef.current && roomRequestRef.current === task) setRooms(nextRooms)
       })
       .catch(reason => {
-        if (mountedRef.current) toast(reason instanceof Error ? reason.message : '大厅载入失败')
+        if (mountedRef.current && roomRequestRef.current === task) toast(reason instanceof Error ? reason.message : '大厅载入失败')
       })
       .finally(() => {
+        if (roomRequestRef.current !== task) return
+        roomRequestRef.current = null
         if (mountedRef.current) {
           setLoading(false)
           setRefreshing(false)
         }
-        if (roomRequestRef.current === task) roomRequestRef.current = null
       })
     roomRequestRef.current = task
     return task
@@ -152,6 +156,28 @@ export function LobbyScreen({ user, onEnter, onRename, onLogout, toast, theme, o
     }
   }
 
+  async function dissolveRoom(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!dissolveTarget || busy) return
+    const { room, requestId } = dissolveTarget
+    setDissolveError('')
+    setBusy('dissolve')
+    try {
+      await api.dissolveRoom(room.id, requestId)
+      if (!mountedRef.current) return
+      setDissolveTarget(null)
+      setRooms(current => current.filter(entry => entry.id !== room.id))
+      // An earlier poll might still return a snapshot with the closed room.
+      roomRequestRef.current = null
+      toast('房间已解散')
+      void loadRooms(true)
+    } catch (reason) {
+      if (mountedRef.current) setDissolveError(reason instanceof Error ? reason.message : '解散房间失败')
+    } finally {
+      if (mountedRef.current) setBusy('')
+    }
+  }
+
   return (
     <main className="lobby-screen">
       <header className="lobby-topbar">
@@ -240,6 +266,19 @@ export function LobbyScreen({ user, onEnter, onRename, onLogout, toast, theme, o
                     >
                       旁观
                     </button>
+                    {String(room.ownerId) === String(user.id) && (
+                      <button
+                        type="button"
+                        className="secondary-capsule room-dissolve"
+                        disabled={Boolean(busy)}
+                        onClick={() => {
+                          setDissolveError('')
+                          setDissolveTarget({ room, requestId: createRequestId() })
+                        }}
+                      >
+                        解散房间
+                      </button>
+                    )}
                   </footer>
                 </article>
               ))}
@@ -263,6 +302,25 @@ export function LobbyScreen({ user, onEnter, onRename, onLogout, toast, theme, o
           </section>
         )}
       </div>
+
+      {dissolveTarget && (
+        <GameDialog titleId="dissolve-room-title" onClose={() => { if (!busy) setDissolveTarget(null) }}>
+          <form className="bottom-sheet dissolve-room-sheet" onSubmit={dissolveRoom}>
+            <div className="sheet-grabber" />
+            <header className="sheet-head">
+              <h2 id="dissolve-room-title">解散房间</h2>
+            </header>
+            <p>确认解散「{dissolveTarget.room.name}」？解散后将结算并关闭该房间。</p>
+            {dissolveError && <p className="mode-form-error" role="alert">{dissolveError}</p>}
+            <div className="dissolve-room-actions">
+              <button type="button" autoFocus className="secondary-capsule" disabled={Boolean(busy)} onClick={() => setDissolveTarget(null)}>取消</button>
+              <button type="submit" className="danger-capsule" disabled={Boolean(busy)}>
+                {busy === 'dissolve' ? '正在解散…' : '确认解散'}
+              </button>
+            </div>
+          </form>
+        </GameDialog>
+      )}
 
       {createOpen && (
         <GameDialog titleId="create-room-title" onClose={() => setCreateOpen(false)}>

@@ -410,6 +410,7 @@ export interface RoomHost {
 /** Lightweight lobby projection. It intentionally contains no card-table state. */
 export type RoomListItem = GameSettings & {
   id: string
+  ownerId: string
   name: string
   status: RoomStatus
   host: RoomHost

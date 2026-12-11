@@ -17,6 +17,25 @@ function root() {
 }
 
 describe('云端多房间旁观权限与累计统计', () => {
+  for (const gameType of ['push_stone', 'zhajinhua', 'niuniu'] as const) {
+    it(`${gameType} 解散权限只取决于房主身份，房主可不在牌桌成员列表`, () => {
+      const state = root();
+      const [host, guest] = state.users;
+      const room = createRoom(state, host, '大厅解散测试', 1, { gameType });
+      joinGame(state, guest, 2, room.roomId, 'player');
+      delete room.players[host.id];
+      if (gameType === 'push_stone') room.bankerId = guest.id;
+
+      const action = { type: 'DISSOLVE_ROOM', requestId: 'lobby-dissolve' };
+      assert.throws(() => applyActionOnce(state, guest, action, 3, room.roomId),
+        { status: 403, message: '只有房主能解散房间' });
+      assert.equal(applyActionOnce(state, host, action, 3, room.roomId), true);
+      assert.equal(room.phase, 'dissolved');
+      assert.doesNotThrow(() => toClientState(state, host.id, 3, room.roomId));
+      assert.deepEqual(listRooms(state, host.id, 3), []);
+    });
+  }
+
   it('空白初始态为 0 用户、0 房间且大厅列表为空', () => {
     const state = createBlankState('520saima');
     assert.equal(state.inviteCode, '520saima');
