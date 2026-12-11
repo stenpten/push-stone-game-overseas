@@ -1,5 +1,5 @@
 ﻿import { useEffect, useState } from 'react'
-import { ChevronLeft, X } from 'lucide-react'
+import { X } from 'lucide-react'
 import { roomRuleSummary } from '../lib/gameModes'
 import { distributeSeats, useOrientation } from '../lib/orientation'
 import { sendAction } from '../services/socket'
@@ -7,12 +7,11 @@ import type { ActionType, CardView, NiuniuSeat, NiuniuState, Player } from '../t
 import { FullscreenButton, PwaHint } from './FullscreenButton'
 import { GameDialog } from './GameDialog'
 import { LandscapeGuard } from './LandscapeGuard'
-import { MusicToggle } from './MusicControl'
 import { PlayingCard } from './PlayingCard'
 import { RulesModal } from './RulesModal'
-import { ThemeToggle, type Theme } from './ThemeToggle'
-import { useRoomVoice, VoiceAvatar, VoiceControl } from './VoiceControl'
-import './table-shell.css'
+import { TableTopbar } from './TableTopbar'
+import type { Theme } from './ThemeToggle'
+import { useRoomVoice, VoiceAvatar, VoiceRoster } from './VoiceControl'
 import './NiuniuTable.css'
 
 const handNames = [
@@ -93,7 +92,9 @@ export function NiuniuTable({ state, theme, connected, onToggleTheme, onLeave, o
   const orientation = useOrientation()
   const members = state.players.filter(player => !player.left)
   const self = state.players.find(player => player.id === state.selfId)
-  const voice = useRoomVoice(state.roomId, self?.role !== 'player', toast)
+  const spectator = self?.role !== 'player'
+  const voice = useRoomVoice(state.roomId, spectator, toast)
+  const rules = roomRuleSummary(state).join(' · ')
   const ownSeat = state.seats.find(seat => seat.playerId === state.selfId)
   const awaiting = state.phase === 'waiting' || state.phase === 'settled'
   const seated = state.seats.flatMap(seat => {
@@ -173,23 +174,14 @@ export function NiuniuTable({ state, theme, connected, onToggleTheme, onLeave, o
   return (
     <LandscapeGuard>
       <main className="tbl nn-table" data-orient={orientation}>
-        <header className="tbl-topbar">
-          <button className="glass-circle" type="button" aria-label="返回大厅" onClick={() => { void voice.controller.close(); onLeave() }}><ChevronLeft /></button>
-          <div className="tbl-room">
-            <h1>抢庄牛牛 · 第 {state.round} 局</h1>
-            <p title={roomRuleSummary(state).join(' · ')}>{roomRuleSummary(state).join(' · ')}</p>
-          </div>
-          <nav className="tbl-tools" aria-label="牌桌选项">
-            <button type="button" className="table-rules-button" onClick={() => setDialog('rules')}>规则</button>
-            <MusicToggle />
-            <VoiceControl voice={voice} players={members} />
-            <ThemeToggle theme={theme} onToggle={onToggleTheme} />
-            <FullscreenButton />
-            <button className="glass-circle tbl-members-count" type="button" aria-label={`房间成员 ${members.length} 人`} onClick={() => setDialog('members')}>
-              {members.length}
-            </button>
-          </nav>
-        </header>
+        <TableTopbar title={`抢庄牛牛 · 第 ${state.round} 局`} summary={rules} summaryTitle={rules}
+          theme={theme} voice={voice} spectator={spectator} onToggleTheme={onToggleTheme}
+          onBack={() => { void voice.controller.close(); onLeave() }} onRules={() => setDialog('rules')}>
+          <FullscreenButton />
+          <button className="glass-circle table-members-count" type="button" aria-label={`房间成员 ${members.length} 人`} onClick={() => setDialog('members')}>
+            {members.length}
+          </button>
+        </TableTopbar>
 
         <section className="tbl-board" aria-label="抢庄牛牛牌桌">
           <div className="tbl-top" style={{ ['--tbl-top-count' as string]: Math.max(1, distribution.top) }}>
@@ -258,7 +250,7 @@ export function NiuniuTable({ state, theme, connected, onToggleTheme, onLeave, o
             <h2 id="nn-members-title">房间成员</h2>
             <button type="button" className="glass-circle" aria-label="关闭成员" onClick={() => setDialog(null)}><X /></button>
           </header>
-          <ul>
+          <ul className="nn-members-list">
             {members.map(player => <li key={player.id}>
               <VoiceAvatar player={player} speaking={voice.state.speaking.has(player.id)} />
               <b>{player.name}{player.isSelf ? '（你）' : ''}</b>
@@ -266,6 +258,7 @@ export function NiuniuTable({ state, theme, connected, onToggleTheme, onLeave, o
               {player.role === 'player' && (self?.role === 'player' || state.phase === 'settled') && <span>{signed(player.beans)} 豆</span>}
             </li>)}
           </ul>
+          <VoiceRoster voice={voice} players={members} />
           <PwaHint />
           {state.ownerId === state.selfId && awaiting && <button type="button" className="danger-capsule" onClick={() => setDialog('dissolve')}>解散房间</button>}
         </section>

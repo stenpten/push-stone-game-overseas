@@ -1,14 +1,14 @@
 import { useMemo, useState } from 'react'
-import { ChevronLeft, MoreHorizontal, X } from 'lucide-react'
+import { MoreHorizontal, X } from 'lucide-react'
 import type { Card, CardView, PushStoneState, GateId, RoomListItem, RoomRole, SeatId } from '../types'
 import { sendAction } from '../services/socket'
 import { previewSplit } from '../lib/pairs'
-import { MusicToggle } from './MusicControl'
 import { PlayingCard } from './PlayingCard'
 import { RulesModal } from './RulesModal'
 import { Seat, seatNames } from './Seat'
-import { ThemeToggle, type Theme } from './ThemeToggle'
-import { useRoomVoice, VoiceAvatar, VoiceControl } from './VoiceControl'
+import { TableTopbar } from './TableTopbar'
+import type { Theme } from './ThemeToggle'
+import { useRoomVoice, VoiceAvatar, VoiceRoster } from './VoiceControl'
 
 const gateNames: Record<GateId, string> = { heaven: '天门', exit: '出门', end: '末门' }
 const gateOrder: GateId[] = ['exit', 'heaven', 'end']
@@ -141,28 +141,18 @@ export function TableScreen({ state, room, role, toast, onLeave, onDissolve, con
 
   return (
     <main className="table-screen">
-      <header className="table-topbar">
-        <button type="button" className="glass-circle" aria-label="离开房间" onClick={confirmLeave}>
-          <ChevronLeft />
+      <TableTopbar title={room.name} theme={theme} voice={voice} spectator={isSpectator}
+        onBack={confirmLeave} onRules={() => setRulesOpen(true)} onToggleTheme={onToggleTheme}
+        summary={<>
+          <i className={`online-dot ${connected ? '' : 'offline'}`} aria-hidden="true" />
+          第 {state.round} 局 · {state.phaseLabel}
+          {state.countdown !== null && <em className={state.countdown <= 5 ? 'urgent' : ''}> {state.countdown}s</em>}
+        </>}>
+        <span className="beans-pill">{isSpectator ? '旁观' : `${self?.beans.toLocaleString() ?? 0} 豆`}</span>
+        <button type="button" className="glass-circle" aria-label="打开牌桌抽屉" onClick={() => setDrawerOpen(true)}>
+          <MoreHorizontal aria-hidden="true" />
         </button>
-        <div className="room-meta">
-          <b>{room.name}</b>
-          <small>
-            <i className={`online-dot ${connected ? '' : 'offline'}`} />
-            第 {state.round} 局 · {state.phaseLabel}
-            {state.countdown !== null && <em className={state.countdown <= 5 ? 'urgent' : ''}>{state.countdown}s</em>}
-          </small>
-        </div>
-        <div className="top-actions">
-          <span className="beans-pill">{isSpectator ? '旁观' : `${self?.beans.toLocaleString() ?? 0} 豆`}</span>
-          <button type="button" className="table-rules-button" onClick={() => setRulesOpen(true)}>规则</button>
-          <VoiceControl voice={voice} players={state.players} />
-          <ThemeToggle theme={theme} onToggle={onToggleTheme} />
-          <button type="button" className="glass-circle" aria-label="打开牌桌抽屉" onClick={() => setDrawerOpen(true)}>
-            <MoreHorizontal />
-          </button>
-        </div>
-      </header>
+      </TableTopbar>
       {rulesOpen && <RulesModal settings={state} onClose={() => setRulesOpen(false)} />}
 
       {state.phase === 'paused' && (
@@ -415,6 +405,7 @@ export function TableScreen({ state, room, role, toast, onLeave, onDissolve, con
         </header>
 
         <div className="drawer-body">
+          <VoiceRoster voice={voice} players={state.players} />
           <section className="drawer-block">
             <h3>本桌玩家</h3>
             <ul className="player-list">
@@ -475,10 +466,6 @@ export function TableScreen({ state, room, role, toast, onLeave, onDissolve, con
             </ul>
           </section>
 
-          <section className="drawer-block inline">
-            <span>背景音乐</span>
-            <MusicToggle />
-          </section>
         </div>
 
         <footer className="drawer-foot">

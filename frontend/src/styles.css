@@ -233,7 +233,18 @@ html:has(.player-ui[data-theme="emerald"]) { background: #061812; }
 }
 .player-ui .glass-circle svg { width: 18px; height: 18px; }
 .player-ui .glass-circle:active:not(:disabled) { transform: scale(.92); }
-.player-ui .music-toggle.playing { color: var(--accent); }
+.player-ui .music-toggle { color: color-mix(in srgb, var(--text-1) 68%, transparent); }
+.player-ui .music-toggle.playing { color: var(--accent); background: var(--accent-soft); }
+.player-ui .music-toggle:where(.has-label) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  width: auto;
+  padding-inline: 10px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
 
 .player-ui .primary-capsule,
 .player-ui .secondary-capsule,
@@ -536,36 +547,18 @@ html:has(.player-ui[data-theme="emerald"]) { background: #061812; }
   gap: 12px;
   padding: max(12px, env(safe-area-inset-top)) 12px max(12px, env(safe-area-inset-bottom));
 }
-.player-ui .table-topbar {
-  position: sticky;
-  top: max(8px, env(safe-area-inset-top));
-  z-index: 20;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 2px 0;
+.player-ui .table-heading .online-dot {
+  display: inline-block;
+  width: 5px;
+  height: 5px;
+  margin-inline-end: 4px;
+  vertical-align: .15em;
 }
-.player-ui .room-meta { flex: 1 1 auto; min-width: 0; }
-.player-ui .room-meta b {
-  display: block;
-  font: 600 17px/1.25 var(--font-ui);
-  color: var(--text-1);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+.player-ui .table-heading em { font-style: normal; font-variant-numeric: tabular-nums; }
+.player-ui .table-heading em.urgent { color: var(--danger); animation: pulse-urgent 1s var(--ease-glass) infinite alternate; }
+@media (orientation: landscape) {
+  .player-ui .table-screen { width: min(680px, 100%); }
 }
-.player-ui .room-meta small {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  color: var(--text-2);
-  font-size: 13px;
-  white-space: nowrap;
-  overflow: hidden;
-}
-.player-ui .room-meta em { font-style: normal; color: var(--text-3); font-variant-numeric: tabular-nums; }
-.player-ui .room-meta em.urgent { color: var(--danger); animation: pulse-urgent 1s var(--ease-glass) infinite alternate; }
-.player-ui .top-actions { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; }
 
 .player-ui .pause-note {
   margin: 0;
@@ -662,15 +655,36 @@ html:has(.player-ui[data-theme="emerald"]) { background: #061812; }
 
 /* ── 悬浮操作坞 ── */
 .player-ui .action-dock {
-  position: sticky;
-  bottom: max(10px, env(safe-area-inset-bottom));
-  z-index: 20;
   margin-top: auto;
   display: grid;
   gap: 10px;
   padding: 12px;
 }
 .player-ui .dock-hint { margin: 0; color: var(--text-2); font-size: 13px; text-align: center; }
+
+/* 双行顶栏下给四个等宽牌位与操作区留出各自的空间。 */
+@media (orientation: portrait) and (max-width: 600px) {
+  .player-ui .table-board { --board-gap: 8px; }
+  .player-ui .table-board .cards-row,
+  .player-ui .table-board .pair-groups { min-height: calc(var(--card-w) * 1.4 + 16px); }
+  .player-ui .action-dock { gap: 8px; padding: 10px; }
+  .player-ui .action-dock .amount-field { height: 48px; }
+}
+
+@media (orientation: landscape) and (min-width: 620px) {
+  .player-ui .table-board { --board-gap: 8px; }
+  .player-ui .table-board .seat {
+    --card-w: clamp(24px, 5.4dvh, 36px);
+    padding-block: 6px 8px;
+  }
+  .player-ui .table-board .cards-row,
+  .player-ui .table-board .pair-groups { min-height: calc(var(--card-w) * 1.4 + 5px); }
+  .player-ui .action-dock:has(.segmented + .chip-row) {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.55fr);
+    align-items: center;
+  }
+  .player-ui .action-dock:has(.segmented + .chip-row) > :not(.segmented, .chip-row) { grid-column: 1 / -1; }
+}
 .player-ui .cut-slider {
   display: grid;
   gap: 6px;
@@ -808,8 +822,6 @@ html:has(.player-ui[data-theme="emerald"]) { background: #061812; }
   border-radius: 20px;
   background: var(--fill);
 }
-.player-ui .drawer-block.inline { grid-template-columns: 1fr auto; align-items: center; }
-.player-ui .drawer-block.inline > span { font-size: 15px; color: var(--text-1); }
 .player-ui .drawer-block h3 { margin: 0; font: 600 13px/1.2 var(--font-ui); color: var(--text-3); }
 .player-ui .player-list, .player-ui .activity-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
 .player-ui .player-list li {
@@ -866,6 +878,7 @@ html:has(.player-ui[data-theme="emerald"]) { background: #061812; }
 .player-ui .toast {
   position: fixed;
   z-index: 200;
+  pointer-events: none;
   top: max(64px, env(safe-area-inset-top));
   left: 50%;
   transform: translateX(-50%);
@@ -882,6 +895,9 @@ html:has(.player-ui[data-theme="emerald"]) { background: #061812; }
   font-size: 14px;
   text-align: center;
   animation: toast-in 240ms var(--ease-glass);
+}
+@media (orientation: portrait) {
+  .player-ui:has(.table-topbar) .toast { top: calc(max(12px, env(safe-area-inset-top)) + 96px); }
 }
 .player-ui .loading-screen { min-height: 100dvh; display: grid; place-items: center; background: transparent; }
 .player-ui .pwa-hint {

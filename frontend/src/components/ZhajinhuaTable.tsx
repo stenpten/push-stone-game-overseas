@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import { ChevronLeft, Sparkles, X } from 'lucide-react'
+import { Sparkles, X } from 'lucide-react'
 import { roomRuleSummary } from '../lib/gameModes'
 import { distributeSeats, useOrientation } from '../lib/orientation'
 import { sendAction } from '../services/socket'
@@ -7,12 +7,11 @@ import type { ActionType, CardView, Player, ZhajinhuaSeat, ZhajinhuaState } from
 import { FullscreenButton, PwaHint } from './FullscreenButton'
 import { GameDialog } from './GameDialog'
 import { LandscapeGuard } from './LandscapeGuard'
-import { MusicToggle } from './MusicControl'
 import { PlayingCard } from './PlayingCard'
 import { RulesModal } from './RulesModal'
-import { ThemeToggle, type Theme } from './ThemeToggle'
-import { useRoomVoice, VoiceAvatar, VoiceControl } from './VoiceControl'
-import './table-shell.css'
+import { TableTopbar } from './TableTopbar'
+import type { Theme } from './ThemeToggle'
+import { useRoomVoice, VoiceAvatar, VoiceRoster } from './VoiceControl'
 import './ZhajinhuaTable.css'
 
 const handNames = { high_card: '散牌', pair: '对子', straight: '顺子', flush: '金花', straight_flush: '顺金', leopard: '豹子' }
@@ -92,7 +91,8 @@ export function ZhajinhuaTable({ state, theme, connected, onToggleTheme, onLeave
   const orientation = useOrientation()
   const nameOf = (id?: string) => state.players.find(player => player.id === id)?.name ?? '牌友'
   const self = state.players.find(player => player.id === state.selfId)
-  const voice = useRoomVoice(state.roomId, self?.role !== 'player', toast)
+  const spectator = self?.role !== 'player'
+  const voice = useRoomVoice(state.roomId, spectator, toast)
   const ownSeat = state.seats.find(seat => seat.playerId === state.selfId)
   const awaiting = state.phase === 'waiting' || state.phase === 'settled'
   const betting = state.phase === 'betting_turn'
@@ -171,23 +171,14 @@ export function ZhajinhuaTable({ state, theme, connected, onToggleTheme, onLeave
   return (
     <LandscapeGuard>
       <main className="tbl zjh-table" data-orient={orientation}>
-        <header className="tbl-topbar">
-          <button type="button" className="glass-circle" aria-label="返回大厅" onClick={() => { void voice.controller.close(); onLeave() }}><ChevronLeft /></button>
-          <div className="tbl-room">
-            <h1>炸金花 · 第 {state.round} 局</h1>
-            <p title={rules}>{rules}</p>
-          </div>
-          <nav className="tbl-tools" aria-label="牌桌选项">
-            <button type="button" className="table-rules-button" onClick={() => setDialog('rules')}>规则</button>
-            <MusicToggle />
-            <VoiceControl voice={voice} players={members} />
-            <ThemeToggle theme={theme} onToggle={onToggleTheme} />
-            <FullscreenButton />
-            <button type="button" className="glass-circle tbl-members-count" aria-label={`房间成员 ${members.length} 人`} onClick={() => setDialog('members')}>
-              {members.length}
-            </button>
-          </nav>
-        </header>
+        <TableTopbar title={`炸金花 · 第 ${state.round} 局`} summary={rules} summaryTitle={rules}
+          theme={theme} voice={voice} spectator={spectator} onToggleTheme={onToggleTheme}
+          onBack={() => { void voice.controller.close(); onLeave() }} onRules={() => setDialog('rules')}>
+          <FullscreenButton />
+          <button className="glass-circle table-members-count" type="button" aria-label={`房间成员 ${members.length} 人`} onClick={() => setDialog('members')}>
+            {members.length}
+          </button>
+        </TableTopbar>
 
         <section className="tbl-board" aria-label="炸金花牌桌" data-ui>
           <div className="tbl-top" style={{ ['--tbl-top-count' as string]: Math.max(1, distribution.top) }}>
@@ -300,6 +291,7 @@ export function ZhajinhuaTable({ state, theme, connected, onToggleTheme, onLeave
               <span>{player.id === state.ownerId ? '房主' : player.pendingSeat ? '下局入座' : player.role === 'spectator' ? '旁观' : '参战'} · {player.online ? '在线' : '离线'}</span>
               {player.role === 'player' && (self?.role === 'player' || settled) && <span>{signed(player.beans)} 豆</span>}
             </li>)}</ul>
+            <VoiceRoster voice={voice} players={members} />
             <PwaHint />
             {state.selfId === state.ownerId && awaiting && <button type="button" className="danger-capsule" onClick={() => setDialog('dissolve')}>解散房间</button>}
           </>}

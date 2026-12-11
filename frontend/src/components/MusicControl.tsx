@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { Volume2, VolumeX } from 'lucide-react'
+import { Music } from 'lucide-react'
 
 type PlaybackState = 'playing' | 'paused'
 
@@ -27,7 +27,7 @@ function ensureAudio(): HTMLAudioElement {
   return element
 }
 
-export function MusicToggle({ className = '' }: { className?: string }) {
+export function MusicToggle({ className = '', showLabel = false }: { className?: string; showLabel?: boolean }) {
   const [playback, setPlayback] = useState<PlaybackState>('paused')
 
   useEffect(() => {
@@ -49,12 +49,14 @@ export function MusicToggle({ className = '' }: { className?: string }) {
   return (
     <button
       type="button"
-      className={`glass-circle music-toggle ${playing ? 'playing' : ''} ${className}`}
+      className={`glass-circle music-toggle${playing ? ' playing' : ''}${showLabel ? ' has-label' : ''} ${className}`}
       aria-label={playing ? '暂停背景音乐' : '播放背景音乐'}
+      title={playing ? '暂停背景音乐' : '播放背景音乐'}
       aria-pressed={playing}
       onClick={toggle}
     >
-      {playing ? <Volume2 /> : <VolumeX />}
+      <Music aria-hidden="true" />
+      {showLabel && <span className="control-label" aria-hidden="true">音乐</span>}
     </button>
   )
 }

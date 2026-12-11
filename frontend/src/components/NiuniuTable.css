@@ -2,10 +2,10 @@
 
 .player-ui .nn-members, .player-ui .nn-confirm { width: min(480px, 100%); }
 .player-ui .nn-members section, .player-ui .nn-confirm section { padding: 14px 20px max(14px, env(safe-area-inset-bottom)); }
-.player-ui .nn-members ul { list-style: none; margin: 0 0 12px; padding: 0; }
-.player-ui .nn-members li { display: flex; flex-wrap: wrap; gap: 8px; align-items: baseline; padding: 7px 0; border-bottom: 1px solid var(--hairline); }
-.player-ui .nn-members li b { flex: 1 1 auto; overflow-wrap: anywhere; }
-.player-ui .nn-members li span { font-size: 13px; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.player-ui .nn-members-list { list-style: none; margin: 0 0 12px; padding: 0; }
+.player-ui .nn-members-list li { display: flex; flex-wrap: wrap; gap: 8px; align-items: baseline; padding: 7px 0; border-bottom: 1px solid var(--hairline); }
+.player-ui .nn-members-list b { flex: 1 1 auto; overflow-wrap: anywhere; }
+.player-ui .nn-members-list span { font-size: 13px; color: var(--text-2); font-variant-numeric: tabular-nums; }
 .player-ui .nn-confirm section > div { display: flex; gap: 8px; }
 
 .player-ui .nn-hero-card { position: relative; }

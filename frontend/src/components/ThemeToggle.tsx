@@ -42,12 +42,13 @@ export function useTheme() {
   return { theme, toggleTheme: () => setTheme(current => NEXT_THEME[current]) }
 }
 
-export function ThemeToggle({ theme, onToggle }: { theme: Theme; onToggle: () => void }) {
+export function ThemeToggle({ theme, onToggle, showLabel = false }: { theme: Theme; onToggle: () => void; showLabel?: boolean }) {
   const label = NEXT_LABELS[theme]
 
   return (
     <button type="button" className="glass-circle theme-toggle" aria-label={label} title={label} onClick={onToggle}>
       {theme === 'light' ? <Moon /> : theme === 'dark' ? <Sparkles /> : <Sun />}
+      {showLabel && <span className="control-label" aria-hidden="true">主题</span>}
     </button>
   )
 }
