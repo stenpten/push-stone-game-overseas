@@ -8,27 +8,8 @@
 .player-ui .nn-members-list span { font-size: 13px; color: var(--text-2); font-variant-numeric: tabular-nums; }
 .player-ui .nn-confirm section > div { display: flex; gap: 8px; }
 
-.player-ui .nn-hero-card { position: relative; }
-.player-ui .nn-flip-back { display: none; }
-@media (prefers-reduced-motion: no-preference) {
-  .player-ui .nn-hero-card.is-revealed {
-    animation: nn-flip .38s cubic-bezier(.25,.75,.35,1) both;
-  }
-  .player-ui .nn-hero-card.is-revealed > div { animation-delay: inherit; }
-  .player-ui .nn-flip-back {
-    display: block;
-    position: absolute;
-    inset: 0;
-    animation: nn-hold-back .38s step-end both;
-  }
-  .player-ui .nn-hero-card.is-revealed .nn-flip-face { animation: nn-show-face .38s step-end both; }
-  .player-ui .nn-hero-card.is-revealed .playing-card.lifted { animation: nn-lift .22s ease-out .38s both; }
-}
-@keyframes nn-flip { 50% { transform: perspective(400px) rotateY(90deg); } }
-@keyframes nn-hold-back { 0% { opacity: 1; } 50%, 100% { opacity: 0; } }
-@keyframes nn-show-face { 0% { opacity: 0; } 50%, 100% { opacity: 1; } }
-@keyframes nn-lift { from { translate: 0 0; } to { translate: 0 -6px; } }
-
-@media (orientation: landscape) and (max-height: 430px) {
-  .player-ui .nn-table .tbl-dock-cards:has(.is-revealed) { padding-top: 5px; }
-}
+.player-ui .nn-table { --tbl-reveal-card: clamp(19px, 5.2vw, 24px); }
+.player-ui .nn-dock-hand { color: var(--tbl-gold); }
+.player-ui .nn-table[data-orient="portrait"] { --tbl-hero-card: clamp(29px, 9.1vw, 48px); }
+.player-ui .nn-table[data-orient="portrait"] .tbl-dock-title { flex-wrap: nowrap; font-size: 13px; }
+.player-ui .nn-table[data-orient="portrait"] .tbl-dock-sub { font-size: 11px; }

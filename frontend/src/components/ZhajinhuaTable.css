@@ -20,3 +20,9 @@
 .player-ui .zjh-results .tbl-badge { margin-inline-start: 4px; }
 .player-ui .zjh-results .pos { color: var(--win); }
 .player-ui .zjh-results .neg { color: var(--lose); }
+
+.player-ui .zjh-table { --tbl-reveal-card: clamp(21px, 5.8vw, 27px); }
+.player-ui .zjh-table[data-orient="landscape"] { --tbl-reveal-card: clamp(21px, 2.7vw, 28px); }
+.player-ui .zjh-table .tbl-actions.has-settlement { grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr); }
+.player-ui .zjh-table .has-settlement .tbl-btn { grid-column: auto; }
+.player-ui .zjh-table .has-settlement .tbl-btn > span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
