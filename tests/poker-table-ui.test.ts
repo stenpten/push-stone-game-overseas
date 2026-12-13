@@ -1,3 +1,5 @@
+import { distributeChips, newWagers } from '../frontend/src/lib/wagers'
+import type { ZhajinhuaState } from '../frontend/src/types'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { playChipSweep, playChipToss, unlockChipAudio } from '../frontend/src/lib/chipAudio'
@@ -52,8 +54,8 @@ test('all ring layouts fit the compact play area with separated clockwise seat c
     ['landscape', 820, 153, 63],
   ] as const) {
     assert.deepEqual(computeRingSeats(0, orientation), [])
-    assert.equal(computeRingSeats(10, orientation).length, 9)
-    for (let count = 1; count <= 9; count++) {
+    assert.equal(computeRingSeats(10, orientation).length, 10)
+    for (let count = 1; count <= 10; count++) {
       const seats = computeRingSeats(count, orientation)
       assert.equal(seats.length, count)
       for (const [index, seat] of seats.entries()) {
@@ -92,4 +94,17 @@ test('Niuniu preserves all five cards in deal order without a valid group', () =
   assert.deepEqual(orderNiuniuRevealedCards(hand), hand)
   assert.deepEqual(orderNiuniuRevealedCards(hand, [0, 0, 2]), hand)
   assert.deepEqual(orderNiuniuRevealedCards(hand, [0, 2, 5]), hand)
+})
+
+test('trimmed action windows keep new chip events after action 20 without replaying a snapshot', () => {
+  const frame = (last: number) => ({
+    gameType: 'zhajinhua', roomId: 'room-5', round: 3, phase: 'betting_turn', seats: [],
+    actions: Array.from({ length: 20 }, (_, i) => ({
+      actionId: last - 19 + i, type: 'call', playerId: '4', amount: 2,
+    })),
+  }) as ZhajinhuaState
+  assert.deepEqual(newWagers(frame(21), frame(20)), [{ key: 'room-5:3:21', id: '4', amount: 2 }])
+  assert.deepEqual(newWagers(frame(24), frame(21)).map(w => w.key), ['room-5:3:22', 'room-5:3:23', 'room-5:3:24'])
+  assert.deepEqual(newWagers(frame(24), frame(24)), [])
+  assert.deepEqual(distributeChips([70, 20, 10], 13), [8, 3, 2])
 })

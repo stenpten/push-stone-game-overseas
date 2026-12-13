@@ -28,7 +28,7 @@ export function toClientState(state: GameState, viewerId: number, db: GameDataba
     beans: isSpectator && !finished ? 0 : player.role === 'spectator' ? 0
       : roomBalance ? player.userId === state.bankerId ? state.bankerNet : state.participantBalances?.[player.userId] ?? 0
       : balances.get(player.userId) ?? 0,
-    online: player.connected && !player.left, isBanker: player.userId === state.bankerId,
+    left: Boolean(player.left), online: player.connected && !player.left, isBanker: player.userId === state.bankerId,
     isSelf: player.userId === viewerId, role: player.role ?? 'player',
   }));
   const makeHand = (position: Position, combination?: BuiltHand) => {

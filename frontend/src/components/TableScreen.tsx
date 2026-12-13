@@ -1,3 +1,4 @@
+import { useCountdown } from '../lib/useCountdown'
 import { useMemo, useState } from 'react'
 import { MoreHorizontal, X } from 'lucide-react'
 import type { Card, CardView, PushStoneState, GateId, RoomListItem, RoomRole, SeatId } from '../types'
@@ -49,8 +50,10 @@ export function TableScreen({ state, room, role, toast, onLeave, onDissolve, con
   const isBanker = self?.id === state.bankerId
   const hasBet = gateOrder.some(gate => state.gates[gate].bets.some(bet => bet.playerId === self?.id))
   const myBets = gateOrder.flatMap(gate => state.gates[gate].bets).filter(bet => bet.playerId === self?.id)
-  const disconnected = state.players.filter(player => !player.online)
-  const onlineCount = state.players.length - disconnected.length
+  const remaining = useCountdown(state)
+  const seconds = remaining === null ? null : Math.ceil(remaining / 1000)
+  const disconnected = state.players.filter(player => !player.left && !player.online)
+  const onlineCount = state.players.filter(player => !player.left && player.online).length
   const capacityPercent = state.limit ? Math.min(100, state.accepted / state.limit * 100) : 0
   const bankerNetLabel = `${state.bankerNet > 0 ? '+' : ''}${state.bankerNet.toLocaleString()} 豆`
   const refillRemaining = Math.max(0, MAX_REFILL_COUNT - state.refillCount)
@@ -78,9 +81,10 @@ export function TableScreen({ state, room, role, toast, onLeave, onDissolve, con
 
   async function act(type: Parameters<typeof sendAction>[0], payload?: Record<string, unknown>) {
     if (busy) return
-    setBusy(type)
+    setBusy(type === 'DEAL_ROUND' ? type + payload?.count : type)
     try {
       await sendAction(type, payload)
+      return true
     } catch (reason) {
       toast(reason instanceof Error ? reason.message : '操作失败')
     } finally {
@@ -120,8 +124,7 @@ export function TableScreen({ state, room, role, toast, onLeave, onDissolve, con
   async function submitArrange() {
     if (!arranging || arranging.selectedIds.length !== 2) return
     const { seat, selectedIds } = arranging
-    await act('ARRANGE_HAND', { seat, selectedCardIds: selectedIds })
-    setArranging(null)
+    if (await act('ARRANGE_HAND', { seat, selectedCardIds: selectedIds })) setArranging(null)
   }
 
   function confirmLeave() {
@@ -137,7 +140,7 @@ export function TableScreen({ state, room, role, toast, onLeave, onDissolve, con
     if (confirm('结束房间会结算最终输赢并让所有人离桌，确定继续？')) void onDissolve()
   }
 
-  const disabled = Boolean(busy) || !connected
+  const disabled = Boolean(busy) || !connected || remaining === 0
 
   return (
     <main className="table-screen">
@@ -146,7 +149,7 @@ export function TableScreen({ state, room, role, toast, onLeave, onDissolve, con
         summary={<>
           <i className={`online-dot ${connected ? '' : 'offline'}`} aria-hidden="true" />
           第 {state.round} 局 · {state.phaseLabel}
-          {state.countdown !== null && <em className={state.countdown <= 5 ? 'urgent' : ''}> {state.countdown}s</em>}
+          {seconds !== null && <em className={seconds <= 5 ? 'urgent' : ''}> {seconds}s</em>}
         </>}>
         <span className="beans-pill">{isSpectator ? '旁观' : `${self?.beans.toLocaleString() ?? 0} 豆`}</span>
         <button type="button" className="glass-circle" aria-label="打开牌桌抽屉" onClick={() => setDrawerOpen(true)}>
@@ -212,14 +215,14 @@ export function TableScreen({ state, room, role, toast, onLeave, onDissolve, con
             {state.roundResults?.map(result => (
               <li key={result.userId}>
                 {state.players.find(player => player.id === result.userId)?.name ?? result.userId}
-                <strong>{result.net > 0 ? '+' : ''}{result.net.toLocaleString()} 豆</strong>
+                <strong className={result.net > 0 ? 'positive' : result.net < 0 ? 'negative' : ''}>{result.net > 0 ? '+' : ''}{result.net.toLocaleString()} 豆</strong>
               </li>
             ))}
           </ul>
         )}
 
         {!isSpectator && state.phase === 'waiting_start' && isRoomHost && (
-          <button type="button" className="primary-capsule" disabled={disabled} onClick={() => act('START_GAME')}>开始游戏</button>
+          <button type="button" className="primary-capsule" aria-busy={busy === 'START_GAME'} disabled={disabled} onClick={() => act('START_GAME')}>开始游戏</button>
         )}
 
         {!isSpectator && state.phase === 'set_limit' && isBanker && (
@@ -240,7 +243,7 @@ export function TableScreen({ state, room, role, toast, onLeave, onDissolve, con
                 <span>豆</span>
               </label>
             </div>
-            <button type="button" className="primary-capsule" disabled={disabled || limit < 1} onClick={() => act('SET_LIMIT', { limit })}>确认开注</button>
+            <button type="button" className="primary-capsule" aria-busy={busy === 'SET_LIMIT'} disabled={disabled || limit < 1} onClick={() => act('SET_LIMIT', { limit })}>确认开注</button>
           </>
         )}
 
@@ -273,7 +276,7 @@ export function TableScreen({ state, room, role, toast, onLeave, onDissolve, con
             <button
               type="button"
               className="primary-capsule"
-              disabled={disabled || betAmount < 1 || betAmount > betCap}
+              aria-busy={busy === 'PLACE_BET'} disabled={disabled || betAmount < 1 || betAmount > betCap}
               onClick={() => act('PLACE_BET', { gate: betGate, amount: betAmount })}
             >
               押{gateNames[betGate]} · {betAmount.toLocaleString()} 豆
@@ -282,11 +285,11 @@ export function TableScreen({ state, room, role, toast, onLeave, onDissolve, con
         )}
 
         {!isSpectator && state.phase === 'betting' && isBanker && (
-          <button type="button" className="primary-capsule" disabled={disabled || state.accepted <= 0} onClick={() => act('CLOSE_BETTING')}>截止下注</button>
+          <button type="button" className="primary-capsule" aria-busy={busy === 'CLOSE_BETTING'} disabled={disabled || state.accepted <= 0} onClick={() => act('CLOSE_BETTING')}>截止下注</button>
         )}
 
         {!isSpectator && state.phase === 'cutting' && !isBanker && hasBet && !state.cutOwnerId && (
-          <button type="button" className="primary-capsule" disabled={disabled} onClick={() => act('CLAIM_CUT')}>抢切牌</button>
+          <button type="button" className="primary-capsule" aria-busy={busy === 'CLAIM_CUT'} disabled={disabled} onClick={() => act('CLAIM_CUT')}>抢切牌</button>
         )}
 
         {!isSpectator && state.phase === 'cutting' && state.cutOwnerId === state.selfId && !state.cutRank && (
@@ -295,7 +298,7 @@ export function TableScreen({ state, room, role, toast, onLeave, onDissolve, con
               <span>切牌位置 · 第 {cutIndex} 张</span>
               <input aria-label="切牌位置" type="range" min="1" max="31" value={cutIndex} onChange={event => setCutIndex(Number(event.target.value))} />
             </label>
-            <button type="button" className="primary-capsule" disabled={disabled} onClick={() => act('EXECUTE_CUT', { cutIndex })}>确认切牌</button>
+            <button type="button" className="primary-capsule" aria-busy={busy === 'EXECUTE_CUT'} disabled={disabled} onClick={() => act('EXECUTE_CUT', { cutIndex })}>确认切牌</button>
           </>
         )}
 
@@ -306,7 +309,7 @@ export function TableScreen({ state, room, role, toast, onLeave, onDissolve, con
                 <button
                   key={count}
                   type="button"
-                  disabled={disabled || count > state.remainingPerSeat}
+                  aria-busy={busy === 'DEAL_ROUND' + count} disabled={disabled || count > state.remainingPerSeat}
                   onClick={() => act('DEAL_ROUND', { count })}
                 >
                   {count}
@@ -314,7 +317,7 @@ export function TableScreen({ state, room, role, toast, onLeave, onDissolve, con
               ))}
             </div>
             {(state.cutRank === 5 || state.cutRank === 9) && !state.dealMode && (
-              <button type="button" className="danger-capsule" disabled={disabled} onClick={() => act('SELECT_CANNON')}>打炮</button>
+              <button type="button" className="danger-capsule" aria-busy={busy === 'SELECT_CANNON'} disabled={disabled} onClick={() => act('SELECT_CANNON')}>打炮</button>
             )}
           </>
         )}
@@ -330,7 +333,7 @@ export function TableScreen({ state, room, role, toast, onLeave, onDissolve, con
         ))}
 
         {!isSpectator && state.phase === 'settled' && isBanker && (
-          <button type="button" className="primary-capsule" disabled={disabled} onClick={() => act('NEXT_ROUND')}>开启下一局</button>
+          <button type="button" className="primary-capsule" aria-busy={busy === 'NEXT_ROUND'} disabled={disabled} onClick={() => act('NEXT_ROUND')}>开启下一局</button>
         )}
 
         {canRequestRefill && (
@@ -339,7 +342,7 @@ export function TableScreen({ state, room, role, toast, onLeave, onDissolve, con
               <b>欢乐豆已用完</b>
               <small>已补领 {state.refillCount} 次 · 剩余 {refillRemaining} 次 · 累计本金 {state.totalPrincipal.toLocaleString()} 豆</small>
             </div>
-            <button type="button" className="primary-capsule" disabled={disabled} onClick={() => act('REFILL_BEANS')}>
+            <button type="button" className="primary-capsule" aria-busy={busy === 'REFILL_BEANS'} disabled={disabled} onClick={() => act('REFILL_BEANS')}>
               {busy === 'REFILL_BEANS' ? '正在申请…' : !connected ? '重连后可补领' : '申请 5,000 豆'}
             </button>
           </div>
@@ -383,7 +386,7 @@ export function TableScreen({ state, room, role, toast, onLeave, onDissolve, con
             <button
               type="button"
               className="primary-capsule"
-              disabled={busy === 'ARRANGE_HAND' || arranging.selectedIds.length !== 2}
+              aria-busy={busy === 'ARRANGE_HAND'} disabled={busy === 'ARRANGE_HAND' || arranging.selectedIds.length !== 2}
               onClick={() => void submitArrange()}
             >
               确认锁定头尾
@@ -417,7 +420,7 @@ export function TableScreen({ state, room, role, toast, onLeave, onDissolve, con
                       className={`avatar ${player.online ? '' : 'offline'}`} />
                     <div className="player-copy">
                       <b>
-                        {player.name}
+                        {player.name}{player.left && <em>已离桌</em>}
                         {player.id === state.selfId && <em>我</em>}
                       </b>
                       <small className={isBankerRow ? (state.bankerNet > 0 ? 'positive' : state.bankerNet < 0 ? 'negative' : '') : ''}>

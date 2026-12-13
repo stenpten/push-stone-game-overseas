@@ -5,7 +5,7 @@
 
 /* ── 后台登录 ── */
 .player-ui .admin-auth-screen {
-  min-height: 100dvh;
+  min-height: 100vh; min-height: 100dvh;
   display: grid;
   justify-items: center;
   padding: max(16px, env(safe-area-inset-top)) 20px max(20px, env(safe-area-inset-bottom));
@@ -39,7 +39,7 @@
 
 /* ── 后台主界面 ── */
 .player-ui .admin-screen {
-  min-height: 100dvh;
+  min-height: 100vh; min-height: 100dvh;
   width: min(760px, 100%);
   margin: 0 auto;
   display: flex;
@@ -575,8 +575,8 @@
 .player-ui .admin-ledger-summary { display: flex; flex-wrap: wrap; gap: 5px 14px; margin: 0; color: var(--text-2); font-size: 13px; }
 .player-ui .admin-ledger-summary strong { font-variant-numeric: tabular-nums; }
 .player-ui .admin-row-amount small { white-space: normal; }
-.player-ui .admin-block .admin-gain { color: var(--ok); }
-.player-ui .admin-block .admin-loss { color: var(--danger); }
+.player-ui .admin-block .admin-gain { color: var(--win); }
+.player-ui .admin-block .admin-loss { color: var(--lose); }
 .player-ui .admin-transactions { border-top: .5px solid var(--hairline); padding-top: 10px; }
 .player-ui .admin-transactions summary { cursor: pointer; color: var(--text-2); font-size: 13px; }
 

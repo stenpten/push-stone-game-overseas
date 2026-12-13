@@ -27,7 +27,7 @@ export function toClientState(root, game, viewerId, now) {
   const players = Object.values(game.players).map((player) => ({
     id: String(player.userId), name: player.username,
     beans: (isSpectator && !finished) || player.role === 'spectator' ? 0 : balanceOf(root, game, player.userId, { allowMissing: true }),
-    online: isOnline(player, now), role: player.userId === game.ownerId ? 'banker' : (player.role ?? 'player'),
+    left: Boolean(player.left), online: isOnline(player, now), role: player.userId === game.ownerId ? 'banker' : (player.role ?? 'player'),
     isBanker: player.userId === game.bankerId, isSelf: player.userId === viewerId,
   }));
   const makeHand = (position, combination) => {

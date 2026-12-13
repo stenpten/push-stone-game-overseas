@@ -18,11 +18,23 @@
 .player-ui .zjh-results :is(th, td) { padding: 6px 4px; text-align: right; border-bottom: 1px solid var(--hairline); overflow-wrap: anywhere; }
 .player-ui .zjh-results th:first-child { text-align: left; }
 .player-ui .zjh-results .tbl-badge { margin-inline-start: 4px; }
-.player-ui .zjh-results .pos { color: var(--win); }
-.player-ui .zjh-results .neg { color: var(--lose); }
+.player-ui .zjh-recent { color: var(--tbl-gold); }
+.player-ui .zjh-results .pos, .player-ui .zjh-table .pos { color: var(--win); }
+.player-ui .zjh-results .neg, .player-ui .zjh-table .neg { color: var(--lose); }
 
 .player-ui .zjh-table { --tbl-reveal-card: clamp(21px, 5.8vw, 27px); }
 .player-ui .zjh-table[data-orient="landscape"] { --tbl-reveal-card: clamp(21px, 2.7vw, 28px); }
 .player-ui .zjh-table .tbl-actions.has-settlement { grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr); }
 .player-ui .zjh-table .has-settlement .tbl-btn { grid-column: auto; }
 .player-ui .zjh-table .has-settlement .tbl-btn > span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .player-ui .zjh-table :is(.tbl-dock-cards, .tbl-seat-cards) .playing-card:not(.card-back) {
+    animation: zjh-turn-card 200ms ease-out both;
+    backface-visibility: hidden;
+  }
+  @keyframes zjh-turn-card {
+    from { transform: perspective(320px) rotateY(89deg); }
+    to { transform: perspective(320px) rotateY(0); }
+  }
+}

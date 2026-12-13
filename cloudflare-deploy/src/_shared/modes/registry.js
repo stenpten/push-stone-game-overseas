@@ -63,6 +63,16 @@ export const modes = {
     runDueTimeouts: (_root, game, now) => niuniu.advance(game, game.config, now),
     needsAdvance: niuniuNeedsAdvance,
     summarize: (_root, game) => niuniu.summarize(game),
+    recordSettlement(root, game, now) {
+      if (!root.durable) return;
+      for (const { userId, net } of game.lastRound.results) {
+        root.ledger.push({
+          userId: Number(userId), roomId: game.roomId, gameId: game.id, type: 'niuniu_settlement',
+          amount: net, balanceAfter: game.participantBalances[userId], createdAt: new Date(now).toISOString(),
+          detail: { round: game.round, bankerId: game.lastRound.bankerId, bankerMultiplier: game.lastRound.bankerMultiplier },
+        });
+      }
+    },
     toClientState: (_root, game, viewerId, now) => niuniuView(game, viewerId, now, game.roomId, game.name, game.config),
   },
 };

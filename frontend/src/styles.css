@@ -35,7 +35,7 @@ html:has(.player-ui[data-theme="emerald"]) { background: #061812; }
   --radius-island: 26px;
   --radius-card: 12px;
   --ease-glass: cubic-bezier(.32, .72, 0, 1);
-  min-height: 100dvh;
+  min-height: 100vh; min-height: 100dvh;
   color: var(--text-1);
   font-family: var(--font-ui);
   font-size: 15px;
@@ -73,8 +73,8 @@ html:has(.player-ui[data-theme="emerald"]) { background: #061812; }
   --secondary-bg: rgba(255, 255, 255, .10);
   --secondary-text: #F5F5F7;
   --danger: #FF453A;
-  --win: #FF6B5E;
-  --lose: #30D158;
+  --win: #30D158;
+  --lose: #FF6B5E;
   --ok: #30D158;
   --ok-soft: rgba(48, 209, 88, .16);
   --warn: #FFD60A;
@@ -120,8 +120,8 @@ html:has(.player-ui[data-theme="emerald"]) { background: #061812; }
   --secondary-bg: rgba(255, 255, 255, .82);
   --secondary-text: #1C1C1E;
   --danger: #FF3B30;
-  --win: #E0382F;
-  --lose: #1F9D55;
+  --win: #16A34A;
+  --lose: #DC2626;
   --ok: #1F9D55;
   --ok-soft: rgba(31, 157, 85, .14);
   --warn: #B25000;
@@ -168,8 +168,8 @@ html:has(.player-ui[data-theme="emerald"]) { background: #061812; }
   --secondary-bg: rgba(0, 0, 0, .30);
   --secondary-text: #F7F2E8;
   --danger: #D9534A;
-  --win: #FF9C92;
-  --lose: #8DE0BC;
+  --win: #6EE7B7;
+  --lose: #FF9C92;
   --ok: #8DE0BC;
   --ok-soft: rgba(74, 178, 134, .18);
   --warn: #EAD09B;
@@ -193,8 +193,10 @@ html:has(.player-ui[data-theme="emerald"]) { background: #061812; }
 .player-ui button { -webkit-tap-highlight-color: transparent; }
 .player-ui button:focus-visible, .player-ui input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .player-ui button:disabled { cursor: not-allowed; opacity: .4; filter: none; }
-.player-ui .positive { color: var(--win); }
-.player-ui .negative { color: var(--lose); }
+.player-ui .positive,
+.player-ui :is(.nn-members-list, .zjh-members, .player-copy, .result-net, .result-foot) .positive { color: var(--win); }
+.player-ui .negative,
+.player-ui :is(.nn-members-list, .zjh-members, .player-copy, .result-net, .result-foot) .negative { color: var(--lose); }
 .player-ui .spinning { animation: spin 1s linear infinite; }
 
 @keyframes fade-in { from { opacity: 0; } }
@@ -540,7 +542,7 @@ html:has(.player-ui[data-theme="emerald"]) { background: #061812; }
 
 /* ── 牌桌 ── */
 .player-ui .table-screen {
-  min-height: 100dvh;
+  min-height: 100vh; min-height: 100dvh;
   width: min(520px, 100%);
   margin: 0 auto;
   display: flex;
@@ -903,7 +905,7 @@ html:has(.player-ui[data-theme="emerald"]) { background: #061812; }
 @media (orientation: portrait) {
   .player-ui:has(.table-topbar) .toast { top: calc(max(12px, env(safe-area-inset-top)) + 96px); }
 }
-.player-ui .loading-screen { min-height: 100dvh; display: grid; place-items: center; background: transparent; }
+.player-ui .loading-screen { min-height: 100vh; min-height: 100dvh; display: grid; place-items: center; background: transparent; }
 .player-ui .pwa-hint {
   margin: 4px 0 0;
   color: var(--text-3);

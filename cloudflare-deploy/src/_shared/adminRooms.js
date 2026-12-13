@@ -1,3 +1,4 @@
+import { isOnline } from './modes/niuniu/engine.js';
 import { getMode } from './modes/registry.js';
 import { evaluateHand as evaluateNiuniu } from './modes/niuniu/rules.js';
 import { evaluateHand as evaluateZhajinhua } from './modes/zhajinhua/rules.js';
@@ -24,18 +25,18 @@ const GATE_LABELS = {
   mo: '末门',
 };
 
-export function publicAdminRooms(state) {
+export function publicAdminRooms(state, now = Date.now()) {
   return roomEntries(state)
     .filter(isLiveRoom)
-    .map((room) => projectRoomSummary(room))
+    .map((room) => projectRoomSummary(room, now))
     .sort((left, right) => right.createdAt - left.createdAt);
 }
 
-export function publicAdminRoomDetail(state, roomId) {
+export function publicAdminRoomDetail(state, roomId, now = Date.now()) {
   const room = roomEntries(state).find((candidate) => candidate.roomId === roomId && isLiveRoom(candidate));
   if (!room) return null;
-  const summary = projectRoomSummary(room);
-  const players = Object.values(room.players ?? {}).map((member) => projectMember(room, member, summary));
+  const summary = projectRoomSummary(room, now);
+  const players = Object.values(room.players ?? {}).map((member) => projectMember(room, member, summary, now));
   const detail = {
     ...summary,
     ownerId: stringId(room.ownerId),
@@ -87,7 +88,7 @@ function isLiveRoom(room) {
   return room.status !== 'dissolved' && room.phase !== 'dissolved';
 }
 
-function projectRoomSummary(room) {
+function projectRoomSummary(room, now = Date.now()) {
   const gameType = room.gameType ?? 'push_stone';
   const mode = getMode(gameType);
   const config = structuredClone({ ...mode.defaults, ...room.config });
@@ -96,7 +97,7 @@ function projectRoomSummary(room) {
   const active = members.filter((member) => !member.left);
   const participants = active.filter((member) => member.role !== 'spectator');
   const spectators = active.filter((member) => member.role === 'spectator');
-  const online = active.filter((member) => member.online !== false && member.connected !== false);
+  const online = active.filter((member) => isOnline(member, now));
   const activeBets = Array.isArray(room.bets) ? room.bets.filter((bet) => !bet.settled) : [];
 
   return {
@@ -141,7 +142,7 @@ function configSummary(gameType, config, balanceMode) {
     ...(['room-v1', 'room-v2'].includes(balanceMode) ? ['闲家起步 10,000 豆', '最多补豆 2 次'] : [])];
 }
 
-function projectMember(room, member, { gameType, balanceMode }) {
+function projectMember(room, member, { gameType, balanceMode }, now) {
   const userId = member.userId;
   const spectator = member.role === 'spectator';
   const bankerId = room.bankerId ?? (gameType === 'push_stone' ? room.ownerId : null);
@@ -149,7 +150,7 @@ function projectMember(room, member, { gameType, balanceMode }) {
     userId: stringId(userId),
     username: String(member.username ?? `用户${userId}`),
     role: spectator ? 'spectator' : userId === bankerId ? 'banker' : 'player',
-    online: !member.left && member.online !== false && member.connected !== false,
+    online: isOnline(member, now),
     connected: Boolean(member.connected),
     left: Boolean(member.left),
     lastSeen: finiteNumber(member.lastSeen),
@@ -235,7 +236,7 @@ function projectPushStoneLedger(state, room, balanceMode) {
   const root = { ...state, users: state.users ?? [], ledger: state.ledger ?? [] };
   const settled = room.phase === 'settled';
   const roundNet = new Map();
-  const transactions = root.ledger.filter((entry) => entry.gameId === room.id && (!entry.roomId || entry.roomId === room.roomId));
+  const transactions = (root.debugTransactions ?? root.ledger).filter((entry) => entry.gameId === room.id && (!entry.roomId || entry.roomId === room.roomId));
   for (const entry of transactions) {
     if (entry.type !== 'refill_principal') {
       const id = stringId(entry.userId);

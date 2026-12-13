@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import { describe, it, type TestContext } from 'node:test';
 import ts from 'typescript';
-import * as cloud from '../cloud-deploy-release-v32-admin/cloud-functions/_shared/roomManager.js';
+import * as cloud from '../cloudflare-deploy/src/_shared/roomManager.js';
 import type { ZhajinhuaState } from '../frontend/src/types.js';
 import { createDatabase, type SessionUser } from '../src/db.js';
 import { RoomManager } from '../src/game/roomManager.js';
@@ -227,12 +227,13 @@ for (const target of ['本地', '云端'] as const) {
       await game.play(1, 'ZJH_RAISE', { amount: 3 });
       await game.play(2, 'ZJH_LOOK');
       await assert.rejects(game.play(2, 'ZJH_RAISE', { amount: 8 }), expectStatus(400));
-      await game.play(2, 'ZJH_RAISE', { amount: 7 });
-      assert.equal(game.view(1).currentUnit, 4);
+      await assert.rejects(game.play(2, 'ZJH_RAISE', { amount: 7 }), expectStatus(400));
+      await game.play(2, 'ZJH_CALL');
+      assert.equal(game.view(1).currentUnit, 3);
       await game.play(1, 'ZJH_CALL');
       await game.play(2, 'ZJH_COMPARE', { targetId: '1' });
-      assert.equal(game.view(1).actions.at(-1)?.amount, 16);
-      assert.equal(game.view(1).pot, 34);
+      assert.equal(game.view(1).actions.at(-1)?.amount, 12);
+      assert.equal(game.view(1).pot, 28);
     });
 
     it('同牌力发起者出局，出局玩家无需完成剩余动作', async t => {
@@ -299,7 +300,7 @@ for (const target of ['本地', '云端'] as const) {
       assert.deepEqual(game.ledger().map(row => row.detail.bonusNet), [10, -30, 10, 10]);
       assert.equal(game.ledger().reduce((sum, row) => sum + row.amount, 0), 0);
       assert.ok(game.accountBalances().every(balance => balance === 1000));
-      await assert.rejects(game.play(2, 'DISSOLVE_ROOM'), expectStatus(target === '本地' ? 403 : 400));
+      await assert.rejects(game.play(2, 'DISSOLVE_ROOM'), expectStatus(403));
       await game.play(1, 'DISSOLVE_ROOM', {}, 'dissolve');
       await game.play(1, 'DISSOLVE_ROOM', {}, 'dissolve');
       const dissolved = game.view(5);
@@ -411,7 +412,7 @@ it('炸金花云端 rules、engine、view 与本地 TypeScript 编译结果一�
   for (const name of ['rules', 'engine', 'view']) {
     const source = readFileSync(new URL('../src/game/modes/zhajinhua/' + name + '.ts', import.meta.url), 'utf8');
     const compiled = ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2023, module: ts.ModuleKind.ESNext } });
-    const cloudSource = readFileSync(new URL('../cloud-deploy-release-v32-admin/cloud-functions/_shared/modes/zhajinhua/' + name + '.js', import.meta.url), 'utf8');
+    const cloudSource = readFileSync(new URL('../cloudflare-deploy/src/_shared/modes/zhajinhua/' + name + '.js', import.meta.url), 'utf8');
     assert.equal(cloudSource.replace(/\r\n/g, '\n'), compiled.outputText, name);
   }
 });

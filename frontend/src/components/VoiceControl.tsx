@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useSyncExternalStore } from 'react'
 import { Headphones, HeadphoneOff, LogOut, Mic, MicOff } from 'lucide-react'
+import { setMusicVoiceDucking } from './MusicControl'
 import { RoomVoice } from '../services/voice'
 import type { Player } from '../types'
 import './VoiceControl.css'
@@ -11,6 +12,9 @@ export function useRoomVoice(roomId: string, spectator: boolean, toast: (message
   const state = useSyncExternalStore(controller.subscribe, controller.snapshot)
   useEffect(() => () => { void controller.close() }, [controller])
   useEffect(() => { void controller.rejoin(!spectator) }, [controller, spectator])
+  const level = state.status !== 'joined' ? 1 : state.micOn || state.speaking.size > 0 ? 0.12 : 0.22
+  useEffect(() => { setMusicVoiceDucking(level) }, [level])
+  useEffect(() => () => setMusicVoiceDucking(1), [])
   return { controller, state }
 }
 

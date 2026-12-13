@@ -1,3 +1,4 @@
+import { preferences } from '../lib/storage'
 import { useEffect, useState } from 'react'
 import { Moon, Sparkles, Sun } from 'lucide-react'
 
@@ -18,7 +19,7 @@ const NEXT_LABELS: Record<Theme, string> = {
 
 function readStoredTheme(): Theme {
   try {
-    const stored = localStorage.getItem(STORAGE_KEY)
+    const stored = preferences.getItem(STORAGE_KEY)
     return stored === 'dark' || stored === 'emerald' ? stored : 'light'
   } catch {
     return 'light'
@@ -31,7 +32,7 @@ export function useTheme() {
 
   useEffect(() => {
     try {
-      localStorage.setItem(STORAGE_KEY, theme)
+      preferences.setItem(STORAGE_KEY, theme)
     } catch {
       // 隐私模式下写入失败时仅影响本次会话
     }

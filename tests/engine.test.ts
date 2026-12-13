@@ -83,6 +83,27 @@ describe('GameEngine 服务器原子校验与持久结算', () => {
     assert.equal(engine.publicState(2).bets.length, 1);
   });
 
+  it('切牌玩家断线时到期解除暂停，唯一门位无人拆牌也能自动结算', async () => {
+    const { engine } = setup();
+    await openBetting(engine);
+    await engine.placeBet(2, 'tian', 100);
+    await engine.closeBetting(1);
+    await engine.claimCut(2);
+    await engine.disconnect(2);
+    const timeout = async () => {
+      const deadline = engine.snapshot().phaseDeadline!;
+      assert.ok(Number.isFinite(deadline));
+      assert.equal(await engine.runDueTimeout(deadline), true);
+    };
+    await timeout();
+    assert.equal(engine.snapshot().phase, 'deal_choice');
+    await timeout();
+    assert.equal(engine.snapshot().phase, 'gate_selection');
+    await timeout();
+    assert.equal(engine.snapshot().phase, 'settled');
+    assert.equal(engine.snapshot().phaseDeadline, undefined);
+  });
+
   it('无人抢切牌超时后自动切牌', async () => {
     const { engine } = setup(); await openBetting(engine);
     await engine.placeBet(2, 'tian', 100); await engine.closeBetting(1);

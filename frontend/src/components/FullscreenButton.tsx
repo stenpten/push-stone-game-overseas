@@ -8,6 +8,7 @@ type FullscreenDocument = Document & {
 }
 type FullscreenElement = HTMLElement & { webkitRequestFullscreen?: () => Promise<void> | void }
 
+const wechat = () => /MicroMessenger/i.test(navigator.userAgent)
 const doc = () => document as FullscreenDocument
 
 /** 仅在浏览器支持 Fullscreen API 时渲染；iOS Safari 非 standalone 下不显示，避免挤占顶栏。 */
@@ -17,7 +18,7 @@ export function FullscreenButton({ className = '' }: { className?: string }) {
 
   useEffect(() => {
     const current = doc()
-    setSupported(Boolean(current.fullscreenEnabled ?? current.webkitFullscreenEnabled))
+    setSupported(!wechat() && Boolean(current.fullscreenEnabled ?? current.webkitFullscreenEnabled))
     const sync = () => setActive(Boolean(current.fullscreenElement ?? current.webkitFullscreenElement))
     sync()
     document.addEventListener('fullscreenchange', sync)
@@ -65,9 +66,9 @@ export function PwaHint({ className = '' }: { className?: string }) {
       || (navigator as Navigator & { standalone?: boolean }).standalone === true
     const ios = /iPad|iPhone|iPod/.test(navigator.userAgent)
       || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
-    setVisible(ios && !standalone)
+    setVisible((ios || wechat()) && !standalone)
   }, [])
 
   if (!visible) return null
-  return <p className={`pwa-hint ${className}`}>提示：Safari 点分享 → 添加到主屏幕，可全屏隐藏地址栏</p>
+  return <p className={`pwa-hint ${className}`}>{wechat() ? '点右上角 ··· → 在 Safari 中打开，再点分享 → 添加到主屏幕' : 'Safari 点分享 → 添加到主屏幕，可全屏隐藏地址栏'}</p>
 }

@@ -65,13 +65,12 @@ export async function buildRtcTokenWithUid({
   return '007' + btoa(String.fromCharCode(...compressed));
 }
 
-export async function issueRoomVoiceToken({ appId, appCertificate, roomId, userId, memberRole }) {
+export async function issueRoomVoiceToken({ appId, appCertificate, roomId, userId, memberRole, expiresIn = 7200 }) {
   const channel = 'xk-' + roomId;
   const uid = Number(userId);
   const canSpeak = memberRole === 'player';
   const role = canSpeak ? 'publisher' : 'subscriber';
   const issueTs = Math.floor(Date.now() / 1000);
-  const expiresIn = 7200;
   const token = await buildRtcTokenWithUid({
     appId, appCertificate, channelName: channel, uid, role, issueTs,
     tokenExpireSeconds: expiresIn, privilegeExpireSeconds: expiresIn,

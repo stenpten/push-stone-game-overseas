@@ -183,7 +183,7 @@ export class RoomManager {
     const engine = this.engine(id);
     const now = Date.now();
     const changed = engine instanceof GameEngine
-      ? await engine.heartbeat(viewerId, now)
+      ? (await engine.runDueTimeout(now) || await engine.heartbeat(viewerId, now))
       : await engine.runDueTimeout(viewerId);
     if (changed || (row.last_online_at ?? 0) <= now - 10_000) this.recordOnline(row, now);
     return changed;

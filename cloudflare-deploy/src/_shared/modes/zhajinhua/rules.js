@@ -63,7 +63,8 @@ export function raisedUnit(amount, currentUnit, hasLooked, maxSingleBet) {
     const limit = maxSingleBet === null ? Number.MAX_SAFE_INTEGER : hasLooked ? maxSingleBet : Math.floor(maxSingleBet / 2);
     if (typeof amount !== 'number' || !Number.isSafeInteger(amount) || amount <= callCost(currentUnit, hasLooked) || amount > limit)
         return null;
-    return hasLooked ? Math.ceil(amount / 2) : amount;
+    const nextUnit = hasLooked ? Math.ceil(amount / 2) : amount;
+    return maxSingleBet !== null && nextUnit * 2 > maxSingleBet ? null : nextUnit;
 }
 export function hasBonus(hand, firstRoundBlind, amount) {
     return amount > 0 && firstRoundBlind === true && (hand.type === 'leopard' || hand.type === 'straight_flush');

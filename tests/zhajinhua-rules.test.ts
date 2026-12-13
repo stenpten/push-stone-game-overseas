@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import * as local from '../src/game/modes/zhajinhua/rules.js';
-import * as cloud from '../cloud-deploy-release-v32-admin/cloud-functions/_shared/modes/zhajinhua/rules.js';
+import * as cloud from '../cloudflare-deploy/src/_shared/modes/zhajinhua/rules.js';
 
 function cards(ranks: number[], suits: local.Card['suit'][] = ['spade', 'heart', 'club']): local.Card[] {
   return ranks.map((rank, index) => ({ rank, suit: suits[index]!, id: suits[index] + '-' + rank }));
@@ -83,7 +83,8 @@ for (const [target, rules] of [['本地', local], ['云端', cloud]] as const) {
       assert.equal(rules.compareCost(7, true), 28);
       assert.equal(rules.compareCost(2, false), 4);
       assert.equal(rules.compareCost(2, true), 8);
-      assert.equal(rules.raisedUnit(17, 7, true, 17), 9);
+      assert.equal(rules.raisedUnit(17, 7, true, 17), null);
+      assert.equal(rules.raisedUnit(16, 7, true, 17), 8);
       assert.equal(rules.raisedUnit(8, 7, false, 17), 8);
       assert.equal(rules.raisedUnit(9, 7, false, 17), null);
       assert.equal(rules.raisedUnit(18, 7, true, 17), null);

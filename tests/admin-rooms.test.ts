@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { publicAdminRoomDetail, publicAdminRooms } from '../cloud-deploy-release-v32-admin/cloud-functions/_shared/adminRooms.js';
+import { publicAdminRoomDetail, publicAdminRooms } from '../cloudflare-deploy/src/_shared/adminRooms.js';
 
 function state() {
   return {
@@ -52,7 +52,8 @@ function state() {
 
 describe('管理员房间只读调试投影', () => {
   it('列出全部房间并正确统计当前轮次和在线人数', () => {
-    const rooms = publicAdminRooms(state());
+    const rooms = publicAdminRooms(state(), 100);
+    assert.equal(publicAdminRooms(state(), 45_099)[0].onlineCount, 0);
     assert.equal(rooms.length, 1);
     assert.equal(rooms[0].roomId, 'room-1');
     assert.equal(rooms[0].round, 3);

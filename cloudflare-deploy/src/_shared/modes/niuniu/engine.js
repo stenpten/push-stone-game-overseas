@@ -63,6 +63,7 @@ function chooseBanker(game, now) {
     const highest = Math.max(...seats(game).map(([, seat]) => seat.grabMultiplier));
     const candidates = seats(game).filter(([, seat]) => seat.grabMultiplier === highest).map(([id]) => Number(id));
     game.bankerId = candidates[randomInt(candidates.length)];
+    game.lastRound.bankerId = game.bankerId;
     game.lastRound.bankerCandidates = candidates;
     game.lastRound.bankerMultiplier = highest || 1;
     transition(game, 'player_bet', now);
@@ -79,7 +80,10 @@ function revealHands(game, config, now) {
 }
 function settle(game, config) {
     const round = game.lastRound;
-    const bankerId = String(game.bankerId);
+    round.bankerId ??= game.bankerId; // Pre-migration hands only stored it on the game.
+    const bankerId = String(round.bankerId);
+    if (!round.seats[bankerId] || !Number.isSafeInteger(round.bankerMultiplier))
+        throw new NiuniuError(409, '本局庄家数据异常');
     const banker = round.seats[bankerId];
     let bankerNet = 0;
     round.pairs = [];
@@ -93,6 +97,10 @@ function settle(game, config) {
         bankerNet -= net;
     }
     round.results.push({ userId: bankerId, net: bankerNet });
+    if (round.results.some(({ userId, net }) => !Number.isSafeInteger(net) || !Number.isSafeInteger((game.participantBalances[userId] ?? 0) + net)) ||
+        round.results.reduce((sum, result) => sum + BigInt(result.net), 0n) !== 0n) {
+        throw new NiuniuError(409, '本局结算金额异常');
+    }
     const played = game.roundsPlayed ??= {};
     for (const { userId, net } of round.results) {
         game.participantBalances[userId] = (game.participantBalances[userId] ?? 0) + net;
@@ -131,7 +139,7 @@ export function advance(game, config, now) {
         }
         else if (game.phase === 'player_bet') {
             for (const [id, seat] of seats(game)) {
-                if (Number(id) !== game.bankerId)
+                if (Number(id) !== (game.lastRound.bankerId ?? game.bankerId))
                     seat.betMultiplier ??= Math.min(...config.betMultipliers);
             }
             revealHands(game, config, deadline);
@@ -171,12 +179,12 @@ export function play(game, config, userId, action, now) {
         if (seats(game).every(([, entry]) => entry.grabMultiplier !== undefined))
             chooseBanker(game, now);
     }
-    else if (type === 'NN_BET' && game.phase === 'player_bet' && userId !== game.bankerId && seat.betMultiplier === undefined) {
+    else if (type === 'NN_BET' && game.phase === 'player_bet' && userId !== (game.lastRound.bankerId ?? game.bankerId) && seat.betMultiplier === undefined) {
         const valid = config.betMultipliers.find(value => value === multiplier);
         if (valid === undefined)
             throw new NiuniuError(400, '下注倍数无效');
         seat.betMultiplier = valid;
-        if (seats(game).every(([id, entry]) => Number(id) === game.bankerId || entry.betMultiplier !== undefined))
+        if (seats(game).every(([id, entry]) => Number(id) === (game.lastRound.bankerId ?? game.bankerId) || entry.betMultiplier !== undefined))
             revealHands(game, config, now);
     }
     else if ((type === 'NN_SHOW' || type === 'NN_SHOW_CARDS') && game.phase === 'show_cards' && !seat.shown) {

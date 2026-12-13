@@ -252,9 +252,10 @@ export function applyActionOnce(root, user, action, now = Date.now(), roomId) {
   applyAction(root, user, action, now, game.roomId);
   root.processedRequests[requestKey] = now;
   const entries = Object.entries(root.processedRequests);
-  if (entries.length > 100) {
+  const limit = root.requestLimit ?? 100;
+  if (entries.length > limit) {
     entries.sort((left, right) => (Number(left[1]) || 0) - (Number(right[1]) || 0));
-    for (const [key] of entries.slice(0, entries.length - 100)) delete root.processedRequests[key];
+    for (const [key] of entries.slice(0, entries.length - limit)) delete root.processedRequests[key];
   }
   return true;
 }

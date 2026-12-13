@@ -1,3 +1,4 @@
+import { session } from '../lib/storage'
 import type { AdminLoginResponse, AdminRoomDetailResponse, AdminRoomsResponse, AdminUsersResponse } from '../types'
 
 const API_BASE = import.meta.env.VITE_API_BASE ?? '/api'
@@ -5,17 +6,17 @@ const ADMIN_TOKEN_KEY = 'push-stone-admin-token'
 const ADMIN_EXPIRES_AT_KEY = 'push-stone-admin-expires-at'
 
 function clearAdminSession() {
-  sessionStorage.removeItem(ADMIN_TOKEN_KEY)
-  sessionStorage.removeItem(ADMIN_EXPIRES_AT_KEY)
+  session.removeItem(ADMIN_TOKEN_KEY)
+  session.removeItem(ADMIN_EXPIRES_AT_KEY)
 }
 
 function readAdminToken() {
-  const expiresAt = Number(sessionStorage.getItem(ADMIN_EXPIRES_AT_KEY))
+  const expiresAt = Number(session.getItem(ADMIN_EXPIRES_AT_KEY))
   if (!Number.isFinite(expiresAt) || expiresAt <= Date.now()) {
     clearAdminSession()
     return ''
   }
-  return sessionStorage.getItem(ADMIN_TOKEN_KEY) ?? ''
+  return session.getItem(ADMIN_TOKEN_KEY) ?? ''
 }
 
 export class AdminRequestError extends Error {
@@ -29,26 +30,36 @@ export class AdminRequestError extends Error {
 }
 
 async function adminRequest<T>(path: string, init: RequestInit = {}, authToken = ''): Promise<T> {
-  const response = await fetch(`${API_BASE}${path}`, {
-    ...init,
-    credentials: 'omit',
-    headers: {
-      'Content-Type': 'application/json',
-      ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
-      ...init.headers,
-    },
-  })
-  const data = await response.json().catch(() => ({})) as { error?: string; message?: string }
-  if (!response.ok) throw new AdminRequestError(data.error ?? data.message ?? `请求失败（${response.status}）`, response.status)
-  return data as T
+  const controller = new AbortController()
+  const timeout = window.setTimeout(() => controller.abort(), 10000)
+  try {
+    const response = await fetch(`${API_BASE}${path}`, {
+      ...init,
+      signal: controller.signal,
+      credentials: 'omit',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
+        ...init.headers,
+      },
+    })
+    const data = await response.json().catch(error => { if (controller.signal.aborted) throw error; return {} }) as { error?: string; message?: string }
+    if (!response.ok) throw new AdminRequestError(data.error ?? data.message ?? `请求失败（${response.status}）`, response.status)
+    return data as T
+  } catch (error) {
+    if (controller.signal.aborted) throw new AdminRequestError('请求超时，请重试', 408)
+    throw error
+  } finally {
+    window.clearTimeout(timeout)
+  }
 }
 
 export const adminApi = {
   hasToken: () => Boolean(readAdminToken()),
   getToken: readAdminToken,
   setToken(value: string, expiresAt: number) {
-    sessionStorage.setItem(ADMIN_TOKEN_KEY, value)
-    sessionStorage.setItem(ADMIN_EXPIRES_AT_KEY, String(expiresAt))
+    session.setItem(ADMIN_TOKEN_KEY, value)
+    session.setItem(ADMIN_EXPIRES_AT_KEY, String(expiresAt))
   },
   clearToken: clearAdminSession,
   login: (username: string, password: string) => adminRequest<AdminLoginResponse>('/admin/login', {

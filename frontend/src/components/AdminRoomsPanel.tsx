@@ -95,8 +95,20 @@ export function AdminRoomsPanel({ onUnauthorized, refreshKey = 0 }: Props) {
   const selectedId = selected?.roomId
   useEffect(() => {
     if (!selectedId) return
-    const timer = window.setInterval(() => void loadRoom(selectedId, true), 2000)
-    return () => window.clearInterval(timer)
+    let timer: number | undefined
+    function sync() {
+      window.clearInterval(timer)
+      if (!document.hidden && selectedId) {
+        void loadRoom(selectedId, true)
+        timer = window.setInterval(() => void loadRoom(selectedId, true), 2000)
+      }
+    }
+    if (!document.hidden) timer = window.setInterval(() => void loadRoom(selectedId, true), 2000)
+    document.addEventListener('visibilitychange', sync)
+    return () => {
+      window.clearInterval(timer)
+      document.removeEventListener('visibilitychange', sync)
+    }
   }, [selectedId, loadRoom])
 
   function backToRooms() {

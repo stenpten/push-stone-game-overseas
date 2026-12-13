@@ -13,8 +13,14 @@ export function useOrientation(): Orientation {
     const media = window.matchMedia(QUERY)
     const update = () => setOrientation(media.matches ? 'landscape' : 'portrait')
     update()
-    media.addEventListener('change', update)
-    return () => media.removeEventListener('change', update)
+    if (media.addEventListener) media.addEventListener('change', update)
+    else media.addListener(update)
+    window.visualViewport?.addEventListener('resize', update)
+    return () => {
+      if (media.removeEventListener) media.removeEventListener('change', update)
+      else media.removeListener(update)
+      window.visualViewport?.removeEventListener('resize', update)
+    }
   }, [])
 
   return orientation

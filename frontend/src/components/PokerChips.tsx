@@ -1,16 +1,15 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react'
 import { chipSoundEnabled, playChipSweep, playChipToss, setChipAudioVoiceActive, setChipSoundEnabled, unlockChipAudio } from '../lib/chipAudio'
 import { chipScatter, decomposeAmountToChips, type ChipSpec } from '../lib/chipPhysics'
-import type { RingSeatCoord } from '../lib/ringLayout'
+import { distributeChips, newWagers, roundWagers, tableChipTotal, type Wager } from '../lib/wagers'
 import type { NiuniuState, ZhajinhuaState } from '../types'
 
 type PokerState = ZhajinhuaState | NiuniuState
-type Point = Pick<RingSeatCoord, 'x' | 'y'>
-type Wager = { key: string; id: string; amount: number }
+type Point = { x: number; y: number }
+
 
 interface Props {
   state: PokerState
-  seats: ReadonlyMap<string, Point>
   voiceActive: boolean
 }
 
@@ -19,6 +18,7 @@ interface Flight {
   chip: ChipSpec
   frames: Keyframe[]
   delay: number
+  duration: number
 }
 interface Volley {
   id: number
@@ -37,7 +37,6 @@ const palettes: Record<ChipSpec['color'], [string, string, string]> = {
   purple: ['#754ba4', '#412763', '#ffe5ac'],
 }
 
-const heroPoint = { x: 50, y: 96 }
 
 function Chip({ chip }: { chip: ChipSpec }) {
   const [face, edge, ink] = palettes[chip.color]
@@ -65,40 +64,6 @@ export function ChipSoundToggle() {
       <span>筹码音效</span><span className="tbl-chip-sound-state">{enabled ? '开' : '关'}</span>
     </button>
   )
-}
-
-function niuniuWagers(state: NiuniuState): Wager[] {
-  return state.seats.flatMap(seat => seat.inRound && seat.playerId !== state.bankerId && seat.betMultiplier
-    ? [{ key: seat.playerId, id: seat.playerId, amount: state.config.baseScore * seat.betMultiplier * (state.bankerMultiplier ?? 1) }]
-    : [])
-}
-
-export function tableChipTotal(state: PokerState) {
-  if (state.gameType === 'zhajinhua') return state.pot
-  return niuniuWagers(state).reduce((total, wager) => total + wager.amount, 0)
-}
-
-function roundWagers(state: PokerState): Wager[] {
-  if (state.gameType === 'niuniu') return niuniuWagers(state)
-  const antes = state.seats.filter(seat => seat.inRound).map(seat => ({
-    key: 'ante:' + seat.playerId, id: seat.playerId, amount: state.config.baseScore,
-  }))
-  const actions = state.actions.flatMap((action, index) =>
-    (action.type === 'call' || action.type === 'raise' || action.type === 'compare') && action.amount && action.amount > 0
-      ? [{ key: 'action:' + index, id: action.playerId, amount: action.amount }]
-      : [])
-  return [...antes, ...actions]
-}
-
-function newWagers(state: PokerState, previous: PokerState): Wager[] {
-  const sameRound = state.round === previous.round
-  const finalAction = state.phase === 'settled' && sameRound &&
-    (previous.phase === 'betting_turn' || previous.phase === 'player_bet')
-  // A final wager may be delivered in the first reveal or settlement snapshot.
-  if (!finalAction && state.phase !== 'betting_turn' && state.phase !== 'player_bet' && state.phase !== 'show_cards') return []
-  const continuing = sameRound && previous.phase !== 'waiting' && previous.phase !== 'settled'
-  const existing = new Set(continuing ? roundWagers(previous).map(wager => wager.key) : [])
-  return roundWagers(state).filter(wager => !existing.has(wager.key))
 }
 
 function pileChips(state: PokerState, total: number, incoming: Wager[] = []): ChipSpec[] {
@@ -135,7 +100,7 @@ function FlyingChip({ flight }: { flight: Flight }) {
   const ref = useRef<HTMLSpanElement>(null)
   useLayoutEffect(() => {
     const animation = ref.current?.animate?.(flight.frames, {
-      delay: flight.delay, duration: 620, fill: 'both',
+      delay: flight.delay, duration: flight.duration, fill: 'both',
     })
     return () => animation?.cancel()
   }, [flight])
@@ -143,7 +108,7 @@ function FlyingChip({ flight }: { flight: Flight }) {
   return <span className="tbl-chip-flight" ref={ref}><Chip chip={flight.chip} /></span>
 }
 
-function RoomChips({ state, seats, voiceActive }: Props) {
+function RoomChips({ state, voiceActive }: Props) {
   const layer = useRef<HTMLDivElement>(null)
   const pile = useRef<HTMLDivElement>(null)
   const snapshot = useRef(state)
@@ -172,6 +137,27 @@ function RoomChips({ state, seats, voiceActive }: Props) {
   }, [voiceActive])
 
   useLayoutEffect(() => {
+    const board = layer.current
+    if (!board) return
+    let size = board.getBoundingClientRect()
+    const cancelOnResize = () => {
+      const next = board.getBoundingClientRect()
+      if (size.width === next.width && size.height === next.height) return
+      size = next
+      timers.current.forEach(timer => window.clearTimeout(timer))
+      timers.current.clear()
+      setVolleys([])
+    }
+    const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(cancelOnResize) : undefined
+    observer?.observe(board)
+    window.addEventListener('resize', cancelOnResize)
+    return () => {
+      observer?.disconnect()
+      window.removeEventListener('resize', cancelOnResize)
+    }
+  }, [])
+
+  useLayoutEffect(() => {
     const previous = snapshot.current
     snapshot.current = state
     if (previous === state) return
@@ -183,16 +169,20 @@ function RoomChips({ state, seats, voiceActive }: Props) {
       timers.current.clear()
       setVolleys(current => current.length ? [] : current)
     }
-    const destinations = !sweep ? [] : state.gameType === 'zhajinhua' ? state.winnerIds ?? []
-      : (state.roundResults ?? []).filter(result => result.net > 0).map(result => result.userId)
+    const destinations = !sweep ? [] : (state.roundResults ?? []).map(row => ({
+      id: row.userId, weight: 'potAward' in row ? Number(row.potAward) : row.net,
+    })).filter(row => row.weight > 0)
     const bounds = layer.current?.getBoundingClientRect()
     const pileBounds = pile.current?.getBoundingClientRect()
     if ((!wagers.length && !destinations.length) || !bounds || !pileBounds || !bounds.width || !bounds.height) return
 
     const center = { x: pileBounds.left - bounds.left, y: pileBounds.top - bounds.top }
     const pointFor = (id: string) => {
-      const point = id === state.selfId ? heroPoint : seats.get(id)
-      return point && { x: point.x * bounds.width / 100, y: point.y * bounds.height / 100 }
+      const table = layer.current?.closest('.tbl')
+      const seat = id === state.selfId ? table?.querySelector('.tbl-dock')
+        : Array.from(table?.querySelectorAll<HTMLElement>('[data-player-id]') ?? []).find(el => el.dataset.playerId === id)
+      const rect = (seat?.querySelector('.tbl-avatar') ?? seat)?.getBoundingClientRect()
+      return rect && { x: rect.left + rect.width / 2 - bounds.left, y: rect.top + rect.height / 2 - bounds.top }
     }
     const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches || typeof Element.prototype.animate !== 'function'
     const sweptAmount = sweep ? tableChipTotal(state) || (previous.round === state.round ? tableChipTotal(previous) : 0) : 0
@@ -204,22 +194,27 @@ function RoomChips({ state, seats, voiceActive }: Props) {
         timers.current.delete(id)
         setVolleys(current => current.filter(volley => volley.id !== id))
         after?.()
-      }, 745))
+      }, Math.max(...flights.map(f => f.delay + f.duration))))
     }
 
     function collect() {
-      const targets = destinations.map(pointFor).filter((point): point is Point => point !== undefined)
+      const targets = destinations.flatMap(({ id, weight }) => {
+        const point = pointFor(id)
+        return point ? [{ point, weight }] : []
+      })
       const chips = pileChips(state, sweptAmount)
       if (!targets.length || !chips.length) return
       // Give each winner a visible chip even when the display uses one high denomination.
-      const count = Math.max(chips.length, targets.length)
+      const count = Math.max(chips.length, targets.length * 2)
+      const counts = distributeChips(targets.map(t => t.weight), count)
+      const points = targets.flatMap((t, i) => Array<Point>(counts[i]).fill(t.point))
       playChipSweep()
       if (reduced) return
       const flights = Array.from({ length: count }, (_, index) => {
         const { offsetX, offsetY, rotateDeg } = chipScatter(index, state.round)
         const from = { x: center.x + offsetX, y: center.y + offsetY }
-        const to = targets[index % targets.length]
-        return { id: serial.current++, chip: chips[index % chips.length], delay: index % 6 * 19,
+        const to = points[index]
+        return { id: serial.current++, chip: chips[index % chips.length], delay: index % 6 * 10, duration: 380,
           frames: flightFrames(from, to, rotateDeg, height, true) }
       })
       enqueue(flights)
@@ -237,14 +232,14 @@ function RoomChips({ state, seats, voiceActive }: Props) {
       chips.forEach((chip, index) => {
         const { offsetX, offsetY, rotateDeg } = chipScatter(flights.length % 16, state.round)
         const to = { x: center.x + offsetX, y: center.y + offsetY }
-        flights.push({ id: serial.current++, chip, delay: index * 32,
+        flights.push({ id: serial.current++, chip, delay: index * 12, duration: 300,
           frames: flightFrames(from, to, rotateDeg, height, false) })
       })
     }
-    if (flights.length) playChipToss(flights.length, reduced ? 0 : .57)
+    if (flights.length) playChipToss(flights.length, reduced ? 0 : .28)
     if (flights.length && !reduced) enqueue(flights, incoming, sweptAmount, sweep ? collect : undefined)
     else if (sweep) collect()
-  }, [state, seats])
+  }, [state])
 
   const active = state.phase !== 'waiting' && state.phase !== 'settled' && state.phase !== 'dissolved'
   const total = active ? tableChipTotal(state) : state.phase === 'settled' ? Math.max(0, ...volleys.map(volley => volley.heldPot)) : 0

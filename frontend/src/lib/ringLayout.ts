@@ -19,25 +19,26 @@ const portrait: readonly (readonly RingPoint[])[] = [
   [[9, 43, 'left'], [27, 10, 'top'], [50, 8, 'top'], [73, 10, 'top'], [91, 43, 'right']],
   [[24, 89, 'bottom'], [10, 44, 'left'], [30, 12, 'top'], [70, 12, 'top'], [90, 44, 'right'], [76, 89, 'bottom']],
   [[24, 89, 'bottom'], [10, 44, 'left'], [26, 12, 'top'], [50, 9, 'top'], [74, 12, 'top'], [90, 44, 'right'], [76, 89, 'bottom']],
-  [[24, 91, 'bottom'], [8.5, 60, 'left'], [9, 41, 'left'], [30, 10, 'top'], [70, 10, 'top'], [91, 41, 'right'], [91.5, 60, 'right'], [76, 91, 'bottom']],
-  [[24, 91, 'bottom'], [8.5, 60, 'left'], [9, 41, 'left'], [26, 10, 'top'], [50, 8, 'top'], [74, 10, 'top'], [91, 41, 'right'], [91.5, 60, 'right'], [76, 91, 'bottom']],
+  [[24, 91, 'bottom'], [9, 60, 'left'], [9, 40, 'left'], [30, 9, 'top'], [70, 9, 'top'], [91, 40, 'right'], [91, 60, 'right'], [76, 91, 'bottom']],
+  [[24, 91, 'bottom'], [9, 60, 'left'], [9, 40, 'left'], [22, 9, 'top'], [50, 9, 'top'], [78, 9, 'top'], [91, 40, 'right'], [91, 60, 'right'], [76, 91, 'bottom']],
+  [[50, 91, 'bottom'], [22, 91, 'bottom'], [9, 60, 'left'], [9, 40, 'left'], [22, 9, 'top'], [50, 9, 'top'], [78, 9, 'top'], [91, 40, 'right'], [91, 60, 'right'], [78, 91, 'bottom']],
 ]
 
-const landscape: readonly (readonly RingPoint[])[] = [
-  [],
-  [[50, 15, 'top']],
-  [[34, 18, 'top'], [66, 18, 'top']],
-  [[12, 62, 'left'], [50, 15, 'top'], [88, 62, 'right']],
-  [[12, 62, 'left'], [34, 16, 'top'], [66, 16, 'top'], [88, 62, 'right']],
-  [[8, 62, 'left'], [29, 19, 'top'], [50, 15, 'top'], [71, 19, 'top'], [92, 62, 'right']],
-  [[8, 65, 'left'], [27.5, 21, 'top'], [42, 15, 'top'], [58, 15, 'top'], [72.5, 21, 'top'], [92, 65, 'right']],
-  [[8, 65, 'left'], [27.5, 21, 'top'], [38.5, 17, 'top'], [50, 15, 'top'], [61.5, 17, 'top'], [72.5, 21, 'top'], [92, 65, 'right']],
-  [[14, 80, 'left'], [8, 40, 'left'], [27.5, 21, 'top'], [42, 15, 'top'], [58, 15, 'top'], [72.5, 21, 'top'], [92, 40, 'right'], [86, 80, 'right']],
-  [[14, 80, 'left'], [8, 40, 'left'], [27.5, 21, 'top'], [38.5, 17, 'top'], [50, 15, 'top'], [61.5, 17, 'top'], [72.5, 21, 'top'], [92, 40, 'right'], [86, 80, 'right']],
-]
+// Leave a gap between the bottom pairs for the pile in short landscape views.
+function landscapeSeats(count: number): RingPoint[] {
+  const top = count === 10 ? 6 : count >= 8 ? count - 4 : count > 4 ? count - 2 : count
+  const lower = count - top
+  const seats: RingPoint[] = []
+  if (lower === 4) seats.push([26, 81, 'bottom'])
+  if (lower) seats.push([9, 81, 'bottom'])
+  for (let i = 0; i < top; i++) seats.push([50 + (i - (top - 1) / 2) * Math.min(24, 100 / top), 21, 'top'])
+  if (lower) seats.push([91, 81, 'bottom'])
+  if (lower === 4) seats.push([74, 81, 'bottom'])
+  return seats
+}
 
 export function computeRingSeats(count: number, orientation: Orientation): RingSeatCoord[] {
-  const layouts = orientation === 'portrait' ? portrait : landscape
-  const total = Number.isFinite(count) ? Math.max(0, Math.min(9, Math.trunc(count))) : 0
-  return layouts[total].map(([x, y, side]) => ({ x, y, side }))
+  const total = Number.isFinite(count) ? Math.max(0, Math.min(10, Math.trunc(count))) : 0
+  const points = orientation === 'portrait' ? portrait[total] : landscapeSeats(total)
+  return points.map(([x, y, side]) => ({ x, y, side }))
 }

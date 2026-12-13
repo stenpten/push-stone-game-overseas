@@ -1,7 +1,7 @@
 ﻿import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import * as local from '../src/game/modes/niuniu/rules.js';
-import * as cloud from '../cloud-deploy-release-v32-admin/cloud-functions/_shared/modes/niuniu/rules.js';
+import * as cloud from '../cloudflare-deploy/src/_shared/modes/niuniu/rules.js';
 import type { Card } from '../src/game/modes/niuniu/rules.js';
 
 const suits = ['diamond', 'club', 'heart', 'spade'] as const;

@@ -1,3 +1,4 @@
+import { unlockChipAudio } from '../lib/chipAudio'
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import { LoaderCircle, Plus, RefreshCw, UserRound, X } from 'lucide-react'
 import { api, ApiError, ROOM_CLOSED_MESSAGE } from '../services/api'
@@ -108,6 +109,7 @@ export function LobbyScreen({ user, onEnter, onRename, onLogout, toast, theme, o
     if (!name || busy) return
     const settings = readRoomSettings(gameType, event.currentTarget)
     setCreateError('')
+    unlockChipAudio()
     setBusy('create')
     try {
       const result = await api.createRoom(name, settings)
@@ -144,6 +146,7 @@ export function LobbyScreen({ user, onEnter, onRename, onLogout, toast, theme, o
   }
 
   async function join(room: RoomListItem, role: RoomRole) {
+    unlockChipAudio()
     setBusy(`${room.id}-${role}`)
     try {
       const result = await api.joinRoom(room, role)
@@ -446,7 +449,7 @@ export function ResultSummary({ summary, onClose }: { summary: RoomResultSummary
         </div>
         <div className="result-foot">
           <span>全桌校验</span>
-          <b>{summary.totalNet > 0 ? '+' : ''}{summary.totalNet.toLocaleString()} 豆</b>
+          <b className={summary.totalNet > 0 ? 'positive' : summary.totalNet < 0 ? 'negative' : ''}>{summary.totalNet > 0 ? '+' : ''}{summary.totalNet.toLocaleString()} 豆</b>
         </div>
         <button type="button" className="primary-capsule" onClick={onClose}>返回大厅</button>
       </section>

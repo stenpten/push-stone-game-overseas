@@ -1,3 +1,4 @@
+import { preferences } from './storage'
 const storageKey = 'starry_chip_sfx'
 let preference: boolean | undefined
 let context: AudioContext | undefined
@@ -8,7 +9,7 @@ let voiceActive = false
 export function chipSoundEnabled() {
   if (preference !== undefined) return preference
   try {
-    return typeof window === 'undefined' || window.localStorage.getItem(storageKey) !== 'off'
+    return typeof window === 'undefined' || preferences.getItem(storageKey) !== 'off'
   } catch {
     return true
   }
@@ -17,7 +18,7 @@ export function chipSoundEnabled() {
 export function setChipSoundEnabled(enabled: boolean) {
   preference = enabled
   try {
-    if (typeof window !== 'undefined') window.localStorage.setItem(storageKey, enabled ? 'on' : 'off')
+    if (typeof window !== 'undefined') preferences.setItem(storageKey, enabled ? 'on' : 'off')
   } catch {
     // Keep the preference for the current session if storage is unavailable.
   }

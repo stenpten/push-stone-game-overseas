@@ -10,6 +10,24 @@ const MUSIC_SRC = '/music/大壮-上了年纪的男人-1分35至3分40.mp3'
  * 首次点击前完全不创建元素：preload='none'，避免首屏拉取 5 MB MP3 抢占登录与接口带宽。
  */
 let audio: HTMLAudioElement | null = null
+let volume = 1
+let fade: number | undefined
+
+export function setMusicVoiceDucking(level: number) {
+  volume = Math.max(0, Math.min(1, level))
+  if (fade !== undefined) window.cancelAnimationFrame(fade)
+  const element = audio
+  if (!element) return
+  const start = performance.now()
+  const from = element.volume
+  function step(now: number) {
+    const progress = Math.min(1, Math.max(0, (now - start) / 240))
+    element!.volume = from + (volume - from) * progress
+    if (progress < 1) fade = window.requestAnimationFrame(step)
+  }
+  fade = window.requestAnimationFrame(step)
+}
+
 const listeners = new Set<(state: PlaybackState) => void>()
 
 function notify(state: PlaybackState) {
@@ -21,6 +39,7 @@ function ensureAudio(): HTMLAudioElement {
   const element = new Audio(MUSIC_SRC)
   element.preload = 'none'
   element.loop = true
+  element.volume = volume
   element.addEventListener('play', () => notify('playing'))
   element.addEventListener('pause', () => notify('paused'))
   audio = element

@@ -12,6 +12,7 @@ interface Props {
   round: number
   cards: CardView[]
   status: ReactNode
+  ready?: boolean
   net?: number
   active?: boolean
   banker?: boolean
@@ -22,10 +23,10 @@ interface Props {
 
 const format = new Intl.NumberFormat('zh-CN', { signDisplay: 'exceptZero' })
 
-export function PokerRingSeat({ coord, player, speaking, round, cards, status, net, active, banker, folded, niuniu, niuIndices }: Props) {
+export function PokerRingSeat({ coord, player, speaking, round, cards, status, net, active, banker, folded, niuniu, niuIndices, ready }: Props) {
   const revealed = cards.some(card => !card.hidden && card.suit !== undefined)
-  const split = niuniu && revealed
-  const ordered = split ? orderNiuniuRevealedCards(cards, niuIndices) : cards
+  const split = niuniu && cards.length === 5
+  const ordered = split && revealed ? orderNiuniuRevealedCards(cards, niuIndices) : cards
   const groups = split ? [ordered.slice(0, 3), ordered.slice(3)] : [ordered]
   const highlights = split && niuIndices?.length === 3 ? new Set(niuIndices.map(index => cards[index])) : undefined
   const classes = ['tbl-seat', revealed && 'is-revealed', active && 'is-active', banker && 'is-banker', folded && 'is-out']
@@ -36,7 +37,11 @@ export function PokerRingSeat({ coord, player, speaking, round, cards, status, n
       style={{ '--seat-x': coord.x + '%', '--seat-y': coord.y + '%' } as CSSProperties} aria-current={active || undefined}>
       <div className="tbl-seat-marker">
         <div className="tbl-seat-status">{status}</div>
-        <VoiceAvatar className="tbl-avatar" player={player} speaking={speaking} />
+        <div className="tbl-portrait">
+          <VoiceAvatar className="tbl-avatar" player={player} speaking={speaking} />
+          {banker && <span className="tbl-banker-tag">庄</span>}
+          {ready && <span className="tbl-ready-tag" aria-label="下局已准备">✓</span>}
+        </div>
         <div className="tbl-seat-id">
           <b title={player.name}>{player.name}</b>
           {net !== undefined && (

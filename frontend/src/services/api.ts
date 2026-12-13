@@ -1,8 +1,15 @@
+import { preferences } from '../lib/storage'
 import type {
-  AuthResponse, BalanceMode, GameSettings, GameState, ParticipantStat, RoomListItem, RoomResultSummary, RoomRole,
+  AuthResponse, BalanceMode, FrameTiming, GameAck, GameSettings, GameState, ParticipantStat, RoomListItem, RoomResultSummary, RoomRole,
 } from '../types'
 
-type StateResponse = GameState | { state: GameState }
+export type StateResponse = GameState | (FrameTiming & { state: GameState })
+
+export function unpackState(frame: StateResponse): GameState {
+  if (!('state' in frame)) return frame
+  const { roomVersion, serverNow, phaseDeadline } = frame
+  return { ...frame.state, roomVersion, serverNow, phaseDeadline }
+}
 
 type CloudRoom = (GameSettings | { gameType?: undefined; config?: undefined }) & {
   id: string
@@ -26,13 +33,13 @@ type CloudRoom = (GameSettings | { gameType?: undefined; config?: undefined }) &
   createdAt: number | string
 }
 
-const API_BASE = import.meta.env.VITE_API_BASE ?? '/api'
+const API_BASE = import.meta.env?.VITE_API_BASE ?? '/api'
 const SESSION_MARKER = 'push-stone-session-active'
 const REQUEST_TIMEOUT_MS = 10_000
-let token = localStorage.getItem('push-stone-token') ?? ''
+let token = preferences.getItem('push-stone-token') ?? ''
 
 export class ApiError extends Error {
-  constructor(public status: number, message: string) { super(message) }
+  constructor(public status: number, message: string, public frame?: GameAck) { super(message) }
 }
 
 export const ROOM_CLOSED_MESSAGE = '房间已因长时间无人在线自动关闭'
@@ -56,8 +63,11 @@ export async function request<T>(path: string, init: RequestInit = {}): Promise<
         ...init.headers,
       },
     })
-    const data = await response.json().catch(() => ({}))
-    if (!response.ok) throw new ApiError(response.status, data.error ?? data.message ?? `请求失败（${response.status}）`)
+    const data = await response.json().catch(error => {
+      if (response.ok || controller.signal.aborted) throw error
+      return {}
+    })
+    if (!response.ok) throw new ApiError(response.status, data.error ?? data.message ?? `请求失败（${response.status}）`, data)
     return data as T
   } catch (reason) {
     if (controller.signal.aborted && !external?.aborted) throw new Error('请求超时，请检查网络后重试')
@@ -120,15 +130,15 @@ export function summaryFromState(state: GameState, room: RoomListItem): RoomResu
 export const api = {
   setToken(value: string) {
     token = value
-    localStorage.setItem('push-stone-token', value)
+    preferences.setItem('push-stone-token', value)
   },
   clearToken() {
     token = ''
-    localStorage.removeItem('push-stone-token')
-    localStorage.removeItem(SESSION_MARKER)
+    preferences.removeItem('push-stone-token')
+    preferences.removeItem(SESSION_MARKER)
   },
-  markSession() { localStorage.setItem(SESSION_MARKER, '1') },
-  hasToken: () => Boolean(token) || localStorage.getItem(SESSION_MARKER) === '1',
+  markSession() { preferences.setItem(SESSION_MARKER, '1') },
+  hasToken: () => Boolean(token) || preferences.getItem(SESSION_MARKER) === '1',
   getToken: () => token,
   login: (name: string, password: string) => request<AuthResponse>('/auth/login', {
     method: 'POST', body: JSON.stringify({ name, password }),
@@ -149,13 +159,13 @@ export const api = {
     const response = await request<{ room: CloudRoom; state: GameState; role?: RoomRole }>('/rooms', {
       method: 'POST', body: JSON.stringify({ name, ...settings }),
     })
-    return { room: roomFromCloud(response.room), state: response.state, role: response.role ?? 'player' as const }
+    return { room: roomFromCloud(response.room), state: unpackState(response), role: response.role ?? 'player' as const }
   },
   joinRoom: async (room: RoomListItem, role: RoomRole) => {
     const response = await request<{ state: GameState; role?: RoomRole }>('/game/join', {
       method: 'POST', body: JSON.stringify({ roomId: room.id, role }),
     })
-    return { room, state: response.state, role: response.role ?? role }
+    return { room, state: unpackState(response), role: response.role ?? role }
   },
   dissolveRoom: (roomId: string, requestId: string) => request<{ ok: true }>('/game/action', {
     method: 'POST', body: JSON.stringify({ roomId, type: 'DISSOLVE_ROOM', requestId }),
@@ -163,6 +173,6 @@ export const api = {
   state: async (roomId?: string) => {
     const query = roomId ? `?roomId=${encodeURIComponent(roomId)}` : ''
     const response = await request<StateResponse>(`/game/state${query}`)
-    return 'state' in response ? response.state : response
+    return unpackState(response)
   },
 }

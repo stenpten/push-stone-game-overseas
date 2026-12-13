@@ -1,5 +1,6 @@
+import { useCountdown } from '../lib/useCountdown'
 import { useEffect, useState, type FormEvent } from 'react'
-import { Sparkles, X } from 'lucide-react'
+import { X } from 'lucide-react'
 import { roomRuleSummary } from '../lib/gameModes'
 import { useOrientation } from '../lib/orientation'
 import { computeRingSeats, type RingSeatCoord } from '../lib/ringLayout'
@@ -37,18 +38,6 @@ interface Props {
 
 type Dialog = 'rules' | 'members' | 'dissolve' | 'raise' | 'compare' | 'results'
 
-function useCountdown(state: ZhajinhuaState) {
-  const [remaining, setRemaining] = useState(state.remainingMs)
-  useEffect(() => {
-    setRemaining(state.remainingMs)
-    if (state.remainingMs === null) return
-    const end = performance.now() + state.remainingMs
-    const timer = window.setInterval(() => setRemaining(Math.max(0, end - performance.now())), 100)
-    return () => window.clearInterval(timer)
-  }, [state.round, state.turnNumber, state.remainingMs])
-  return state.remainingMs === null ? null : remaining ?? state.remainingMs
-}
-
 function Seat({ player, seat, state, remaining, speaking, coord, lastAction }: {
   player: Player; seat: ZhajinhuaSeat; state: ZhajinhuaState; remaining: number | null; speaking: boolean
   coord: RingSeatCoord; lastAction?: ZhajinhuaState['actions'][number]
@@ -60,15 +49,15 @@ function Seat({ player, seat, state, remaining, speaking, coord, lastAction }: {
   const bonus = state.bonusIds?.includes(player.id)
   const status = seat.status === 'folded' ? '已弃牌' : seat.status === 'compared_out' ? '比牌出局'
     : seat.inRound ? seat.hasLooked ? '已看牌' : '闷牌' : seat.ready ? '已准备' : player.online ? '待准备' : '离线'
-  const action = lastAction?.playerId === player.id && ['call', 'raise', 'compare'].includes(lastAction.type)
+  const action = lastAction?.playerId === player.id
     ? actionNames[lastAction.type] : null
-  const label = seat.handType ? handNames[seat.handType] : !folded && action ? action : status
+  const label = seat.handType ? handNames[seat.handType] : action ?? status
 
   return (
     <PokerRingSeat coord={coord} player={player} speaking={speaking} round={state.round} cards={cards}
-      net={result?.net} active={active} folded={folded} status={
-        <span className={'tbl-badge' + (active ? ' timer' : bonus ? ' gold' : '')}>
-          {label}{bonus && ' · 喜'}{active && remaining !== null && ` · ${Math.ceil(remaining / 1000)}s`}
+      net={result?.net} ready={state.phase === 'settled' && seat.ready} active={active} folded={folded} status={
+        <span className={'tbl-badge' + (active || action ? ' timer' : bonus ? ' gold' : '')}>
+          {label}{bonus && ' 喜'}{active && remaining !== null && ` ${Math.ceil(remaining / 1000)}s`}
         </span>
       } />
   )
@@ -76,7 +65,7 @@ function Seat({ player, seat, state, remaining, speaking, coord, lastAction }: {
 
 export function ZhajinhuaTable({ state, theme, connected, onToggleTheme, onLeave, onDissolve, toast }: Props) {
   const [dialog, setDialog] = useState<Dialog | null>(null)
-  const [busy, setBusy] = useState(false)
+  const [busy, setBusy] = useState('')
   const [raise, setRaise] = useState('')
   const remaining = useCountdown(state)
   const orientation = useOrientation()
@@ -91,15 +80,13 @@ export function ZhajinhuaTable({ state, theme, connected, onToggleTheme, onLeave
   const members = state.players.filter(player => !player.left)
   const seated = state.seats.flatMap(seat => {
     const player = state.players.find(member => member.id === seat.playerId)
-    return player && (seat.inRound || (state.phase === 'waiting' && !player.left && player.role === 'player')) ? [{ player, seat }] : []
+    return player && (awaiting ? !player.left && player.role === 'player' : seat.inRound) ? [{ player, seat }] : []
   })
   const selfIndex = seated.findIndex(({ player }) => player.isSelf)
   const ordered = selfIndex < 0 ? seated : [...seated.slice(selfIndex + 1), ...seated.slice(0, selfIndex)]
   const others = ordered.filter(({ player }) => !player.isSelf)
   const coords = computeRingSeats(others.length, orientation)
   const peers = coords.map((coord, index) => ({ ...others[index], coord }))
-  const seatPoints = new Map(peers.map(({ player, coord }) => [player.id, coord]))
-  const hiddenPeers = others.length - peers.length
   const ready = state.seats.filter(seat => seat.ready).length
   const online = members.filter(player => player.role === 'player' && player.online).length
   const myTurn = betting && state.turnPlayerId === state.selfId
@@ -109,12 +96,18 @@ export function ZhajinhuaTable({ state, theme, connected, onToggleTheme, onLeave
   const callCost = state.currentUnit * (ownSeat?.hasLooked ? 2 : 1)
   const compareCost = state.currentUnit * (ownSeat?.hasLooked ? 4 : 2)
   const { maxSingleBet } = state.config
-  const raiseLimit = maxSingleBet === null ? Number.MAX_SAFE_INTEGER : ownSeat?.hasLooked ? maxSingleBet : Math.floor(maxSingleBet / 2)
+  const raiseLimit = maxSingleBet === null ? Number.MAX_SAFE_INTEGER : Math.floor(maxSingleBet / 2) * (ownSeat?.hasLooked ? 2 : 1)
   const raisedAmount = Number(raise)
   const validRaise = /^\d+$/.test(raise) && Number.isSafeInteger(raisedAmount) && raisedAmount > callCost && raisedAmount <= raiseLimit
   const canAct = connected && !busy && remaining !== 0
-  const lastAction = state.actions.at(-1)
-  const seatActions = new Map(betting ? state.actions.map(action => [action.playerId, action]) : [])
+  const latest = state.actions.at(-1)
+  const [recent, setRecent] = useState<typeof latest>()
+  useEffect(() => {
+    if (!betting || !latest) { setRecent(undefined); return }
+    setRecent(latest)
+    const timer = window.setTimeout(() => setRecent(undefined), 1400)
+    return () => window.clearTimeout(timer)
+  }, [state.round, latest?.actionId, betting])
   const rules = roomRuleSummary(state, true).filter(rule => !rule.startsWith('235')).join(' · ')
   const joyCount = state.bonusIds?.length ?? 0
   const myResult = state.roundResults?.find(row => row.userId === state.selfId)
@@ -125,14 +118,14 @@ export function ZhajinhuaTable({ state, theme, connected, onToggleTheme, onLeave
   }, [myTurn, state.round, state.turnNumber])
 
   async function act(type: ActionType, payload: Record<string, unknown> = {}) {
-    setBusy(true)
+    setBusy(type)
     try {
       await sendAction(type, { ...payload, round: state.round, turnNumber: state.turnNumber })
       if (type === 'ZJH_COMPARE' || type === 'ZJH_RAISE') setDialog(null)
     } catch (error) {
       toast(error instanceof Error ? error.message : '操作失败，请重试')
     } finally {
-      setBusy(false)
+      setBusy('')
     }
   }
 
@@ -146,12 +139,14 @@ export function ZhajinhuaTable({ state, theme, connected, onToggleTheme, onLeave
     : self?.role !== 'player' ? '旁观中' : awaiting ? online < 2 ? '至少需要两位在线玩家' : '在线玩家全部准备后自动开局'
       : myTurn ? '轮到你行动' : ownSeat?.status === 'folded' ? '你已弃牌，等待本局结算'
         : ownSeat?.status === 'compared_out' ? '你已比牌出局' : '等待其他玩家行动'
+  const ownAction = betting && recent?.playerId === state.selfId ? actionNames[recent.type] : null
   const selfStatus = self?.role !== 'player' || !ownSeat ? '旁观中'
+    : awaiting ? ownSeat.ready ? '已准备' : '待准备'
     : ownSeat.status === 'folded' ? '已弃牌' : ownSeat.status === 'compared_out' ? '比牌出局'
       : betting ? ownSeat.hasLooked ? '已看牌' : '闷牌中' : ownSeat.ready ? '已准备' : '待准备'
   const ownCards: CardView[] = Array.isArray(ownSeat?.cards) ? ownSeat.cards : ownSeat?.inRound ? cardBacks : []
   const ownFolded = ownSeat?.status === 'folded' || ownSeat?.status === 'compared_out'
-  const canRaise = canAct && myTurn && callCost < raiseLimit
+  const canRaise = connected && myTurn && callCost < raiseLimit
   const bonusHint = state.config.bonusAmount > 0 && betting && ownSeat?.status === 'active' && !ownSeat.hasLooked
 
   return (
@@ -166,45 +161,22 @@ export function ZhajinhuaTable({ state, theme, connected, onToggleTheme, onLeave
           </button>
         </TableTopbar>
 
-        <section className="tbl-board" aria-label="炸金花牌桌" data-ui>
+        <section className="tbl-board" data-count={peers.length} data-pile={betting} aria-label="炸金花牌桌" data-ui>
           {peers.map(({ player, seat, coord }) => <Seat key={player.id} player={player} seat={seat} state={state}
-            remaining={remaining} coord={coord} lastAction={seatActions.get(player.id)}
+            remaining={remaining} coord={coord} lastAction={recent}
             speaking={voice.state.speaking.has(player.id)} />)}
-          <PokerChips state={state} seats={seatPoints} voiceActive={voice.state.status === 'joined'} />
+          <PokerChips state={state} voiceActive={voice.state.status === 'joined'} />
           <div className="tbl-center">
-            <div className="tbl-center-card">
-              <span className="tbl-center-label">当前底池</span>
-              <b className="tbl-center-value" title={format.format(state.pot) + ' 豆'}>{format.format(state.pot)}</b>
-              <div className="tbl-center-pills">
-                {betting ? <>
-                  <span className="tbl-pill">闷注 {format.format(state.currentUnit)}</span>
-                  <span className="tbl-pill">第 {state.bettingRound} 轮</span>
-                </> : settled ? <span className="tbl-pill">{state.endReason === 'showdown' ? '全员比牌' : '最后一人收池'}</span>
-                  : <span className="tbl-pill">已准备 {ready}/{online}</span>}
-              </div>
-            </div>
-            {betting && (
-              <p className="tbl-turn" title={nameOf(state.turnPlayerId)}>{myTurn ? '轮到你行动' : nameOf(state.turnPlayerId)} · {seconds} 秒</p>
-            )}
-            {settled && state.winnerIds && (
-              <p className="tbl-center-sub" title={state.winnerIds.map(nameOf).join('、')}>
-                {state.winnerIds.map(nameOf).join('、')} {state.winnerIds.length > 1 ? '平分底池' : '获胜'}
-              </p>
-            )}
-            {settled && joyCount > 0 && (
-              <span className="tbl-badge gold"><Sparkles size={12} /> {joyCount} 人有喜</span>
-            )}
-            {betting && lastAction && (
-              <p className="tbl-center-sub" title={lastAction.targetId ? nameOf(lastAction.playerId) + ' 比牌 · ' + nameOf(lastAction.loserId) + ' 出局'
-                : nameOf(lastAction.playerId) + ' · ' + actionNames[lastAction.type] + (lastAction.amount === undefined ? '' : ' ' + format.format(lastAction.amount) + ' 豆')}>
-                {nameOf(lastAction.playerId)} · {actionNames[lastAction.type]}{lastAction.amount === undefined ? '' : ' ' + format.format(lastAction.amount) + ' 豆'}
-              </p>
-            )}
-            {hiddenPeers > 0 && <p className="tbl-overflow">另有 {hiddenPeers} 人参战</p>}
+            <b className="tbl-center-value" aria-label={'底池 ' + state.pot + ' 豆'}>{format.format(state.pot)}</b>
+            <p className="tbl-center-sub">
+              {betting ? (myTurn ? '轮到你行动' : nameOf(state.turnPlayerId)) + ' · ' + seconds + ' 秒'
+                : settled ? (state.winnerIds?.length === 1 ? nameOf(state.winnerIds[0]) + ' 获胜' : '平分底池')
+                  : '已准备 ' + ready + '/' + online}
+            </p>
           </div>
         </section>
 
-        <footer className="tbl-dock">
+        <footer className="tbl-dock" data-hero={state.selfId}>
           {betting && remaining !== null && (
             <progress className="tbl-progress" value={Math.min(remaining, turnMs)} max={turnMs} aria-label="行动剩余时间" />
           )}
@@ -212,13 +184,14 @@ export function ZhajinhuaTable({ state, theme, connected, onToggleTheme, onLeave
             <div className="tbl-dock-info">
               <div className="tbl-dock-title">
                 {self && <VoiceAvatar className="tbl-avatar" player={self} speaking={voice.state.speaking.has(self.id)} />}
-                <span>我（{selfStatus}）</span>
+                <span>我（{ownAction ? <strong className="zjh-recent">{ownAction}</strong> : selfStatus}）</span>
                 {bonusHint && <span className="tbl-badge gold">首轮闷 · 可有喜</span>}
               </div>
               <p className="tbl-dock-sub" id="zjh-action-note" role="status">
                 {betting && ownSeat?.status === 'active' && !canCompare && connected ? '满 1 轮后可比牌 · ' : ''}
-                {self ? `余额 ${format.format(self.beans)} 豆` : prompt}
-                {myResult ? ` · 本局 ${signed(myResult.net)}` : ''}
+                {prompt}
+                {self && !spectator && <span className={amountClass(self.beans)}> · 余额 {signed(self.beans)}</span>}
+                {betting && <span> · 第 {state.bettingRound} 轮 · 闷注 {state.currentUnit}</span>}
               </p>
             </div>
             <div className="tbl-dock-cards" aria-label="我的手牌">
@@ -231,22 +204,22 @@ export function ZhajinhuaTable({ state, theme, connected, onToggleTheme, onLeave
             : settled && self?.role === 'player' ? ' has-settlement' : '')}>
             {settled && (
               <button type="button" className="tbl-btn wide" onClick={() => setDialog('results')}>
-                <span title={myResult ? `本局 ${signed(myResult.net)} 豆 · 明细` : undefined}>
+                <span className={amountClass(myResult?.net ?? 0)} title={myResult ? `本局 ${signed(myResult.net)} 豆 · 明细` : undefined}>
                   {myResult ? `本局 ${signed(myResult.net)} 豆 · 明细` : '结算明细'}
                 </span>
               </button>
             )}
             {awaiting && self?.role === 'player' && (
               <button type="button" className="tbl-btn primary wide" disabled={!canAct}
-                onClick={() => void act('PLAYER_READY', { ready: !ownSeat?.ready })}>
+                aria-busy={busy === 'PLAYER_READY'} onClick={() => void act('PLAYER_READY', { ready: !ownSeat?.ready })}>
                 {ownSeat?.ready ? '取消准备' : '准备'}
               </button>
             )}
             {betting && self?.role === 'player' && ownSeat?.status === 'active' && <>
-              <button type="button" className="tbl-btn danger" disabled={!canAct || !myTurn} onClick={() => void act('ZJH_FOLD')}>
+              <button type="button" className="tbl-btn danger" disabled={!canAct || !myTurn} aria-busy={busy === 'ZJH_FOLD'} onClick={() => void act('ZJH_FOLD')}>
                 弃牌<small>退出本局</small>
               </button>
-              <button type="button" className="tbl-btn" disabled={!canAct || !personalLook} onClick={() => void act('ZJH_LOOK')}>
+              <button type="button" className="tbl-btn" disabled={!canAct || !personalLook} aria-busy={busy === 'ZJH_LOOK'} onClick={() => void act('ZJH_LOOK')}>
                 {ownSeat.hasLooked ? '已看牌' : '看牌'}<small>{ownSeat.hasLooked ? '明牌' : '转明牌'}</small>
               </button>
               <button type="button" className="tbl-btn dark" aria-describedby={!canCompare ? 'zjh-action-note' : undefined}
@@ -254,15 +227,14 @@ export function ZhajinhuaTable({ state, theme, connected, onToggleTheme, onLeave
                 {compareLabel}<small>{format.format(compareCost)} 豆</small>
               </button>
               <div className="tbl-btn-pair">
-                <button type="button" className="tbl-btn primary" disabled={!canAct || !myTurn || !Number.isSafeInteger(callCost)}
-                  onClick={() => void act('ZJH_CALL')}>
+                <button type="button" className="tbl-btn primary" disabled={!canAct || !myTurn || !Number.isSafeInteger(callCost) || (maxSingleBet !== null && callCost > maxSingleBet)}
+                  aria-busy={busy === 'ZJH_CALL'} onClick={() => void act('ZJH_CALL')}>
                   {ownSeat.hasLooked ? '明跟' : '闷跟'}<small>{format.format(callCost)} 豆</small>
                 </button>
                 <button type="button" className="tbl-btn ghost" disabled={!canRaise}
                   onClick={() => { setRaise(String(callCost + 1)); setDialog('raise') }}>加注</button>
               </div>
             </>}
-            {!awaiting && !betting && <p className="tbl-dock-sub">{prompt}</p>}
           </div>
         </footer>
       </main>
@@ -278,7 +250,7 @@ export function ZhajinhuaTable({ state, theme, connected, onToggleTheme, onLeave
               <VoiceAvatar player={player} speaking={voice.state.speaking.has(player.id)} />
               <b>{player.name}{player.isSelf ? '（你）' : ''}</b>
               <span>{player.id === state.ownerId ? '房主' : player.pendingSeat ? '下局入座' : player.role === 'spectator' ? '旁观' : '参战'} · {player.online ? '在线' : '离线'}</span>
-              {player.role === 'player' && (self?.role === 'player' || settled) && <span>{signed(player.beans)} 豆</span>}
+              {player.role === 'player' && (self?.role === 'player' || settled) && <span className={player.beans > 0 ? 'positive' : player.beans < 0 ? 'negative' : ''}>{signed(player.beans)} 豆</span>}
             </li>)}</ul>
             <VoiceRoster voice={voice} players={members} />
             <ChipSoundToggle />
@@ -302,7 +274,7 @@ export function ZhajinhuaTable({ state, theme, connected, onToggleTheme, onLeave
               className="secondary-capsule" disabled={callCost * multiplier > raiseLimit}
               onClick={() => setRaise(String(callCost * multiplier))}>{multiplier}×</button>)}</div>
             <label className="field"><span>加注豆数</span><input inputMode="numeric" value={raise} onChange={event => setRaise(event.target.value)} aria-describedby="zjh-raise-range" /></label>
-            <button type="submit" className="secondary-capsule" disabled={!canAct || !myTurn || !validRaise}>确认加注</button>
+            <button type="submit" aria-busy={busy === 'ZJH_RAISE'} className="secondary-capsule" disabled={!canAct || !myTurn || !validRaise}>确认加注</button>
           </form>}
           {dialog === 'results' && <table className="zjh-results">
             <caption>底池 {format.format(state.pot)} 豆{joyCount > 0 ? ' · ' + joyCount + ' 人触发有喜' : ''}</caption>

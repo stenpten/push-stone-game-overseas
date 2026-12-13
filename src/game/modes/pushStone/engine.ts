@@ -69,6 +69,11 @@ export class GameEngine {
       this.state.bankerCandidates = this.state.ownerId ? [this.state.ownerId] : [];
       this.state.gateCardsRevealed ??= {};
       this.state.bankerNet ??= 0;
+      if (!this.state.phaseDeadline) {
+        if (this.state.phase === 'betting' && this.state.bets.length) this.state.phaseDeadline = Date.now() + 60_000;
+        if (this.state.phase === 'cutting') this.state.phaseDeadline = Date.now() + 15_000;
+        if (['gate_selection', 'banker_play'].includes(this.state.phase)) this.state.phaseDeadline = Date.now() + 30_000;
+      }
       this.state.balanceMode ??= this.room.slug === 'friends-table' ? 'global-v1' : 'room-v2';
     } else {
       this.state = this.newState(0);
@@ -199,7 +204,6 @@ export class GameEngine {
     this.state.waitingFor = this.state.waitingFor.filter((id) => id !== userId);
     this.state.paused = this.state.waitingFor.length > 0;
     if (!this.state.paused && this.state.pausedAt) {
-      if (this.state.phaseDeadline) this.state.phaseDeadline += Date.now() - this.state.pausedAt;
       delete this.state.pausedAt;
     }
   }
@@ -255,6 +259,7 @@ export class GameEngine {
   chooseBanker(): Promise<number> {
     return this.atomic(() => {
       this.checkRunning();
+      if (this.state.phase !== 'banker_selection') throw new Error('当前不能重选庄家');
       if (!this.state.ownerId) throw new Error('房间缺少房主');
       this.state.bankerId = this.state.ownerId;
       this.state.bankerCandidates = [this.state.ownerId];
@@ -299,6 +304,7 @@ export class GameEngine {
       this.db.prepare('INSERT INTO ledger(user_id,game_id,type,amount,balance_after,detail_json) VALUES (?,?,?,?,?,?)')
         .run(userId, this.state.id, 'bet_locked', -amount, balanceAfter, JSON.stringify({ gate }));
       this.state.totalBet += amount;
+      this.state.phaseDeadline ??= Date.now() + 60_000;
       audit(this.db, 'bet.placed', { gate, amount, totalBet: this.state.totalBet }, this.state.id, userId);
       this.persist();
     });
@@ -338,7 +344,7 @@ export class GameEngine {
       if (!this.state.bets.some((bet) => bet.userId === userId)) throw new Error('只有有有效下注的闲家能抢切牌');
       this.state.cutOwnerId = userId;
       this.state.phase = 'cutting';
-      delete this.state.phaseDeadline;
+      this.state.phaseDeadline = Date.now() + 15_000;
       audit(this.db, 'cut.claimed', {}, this.state.id, userId);
       this.persist();
     });
@@ -360,14 +366,14 @@ export class GameEngine {
     });
   }
 
-  private performCut(cutIndex: number, userId?: number, automatic = false): void {
+  private performCut(cutIndex: number, userId?: number, automatic = false, now = Date.now()): void {
     if (!Number.isInteger(cutIndex) || cutIndex < 1 || cutIndex >= this.state.deck.length) throw new Error('切牌位置无效');
     const cutCard = this.state.deck[cutIndex - 1]!;
     this.state.deck = [...this.state.deck.slice(cutIndex), ...this.state.deck.slice(0, cutIndex)];
     this.state.cutRank = cutCard.rank;
     this.state.firstPosition = firstPosition(cutCard.rank);
     this.state.phase = 'deal_choice';
-    this.state.phaseDeadline = Date.now() + positiveDuration('DEAL_CHOICE_TIMEOUT_MS', 20_000);
+    this.state.phaseDeadline = now + positiveDuration('DEAL_CHOICE_TIMEOUT_MS', 20_000);
     audit(this.db, 'cut.completed', { cutIndex, cutCard, firstPosition: this.state.firstPosition, automatic }, this.state.id, userId);
     this.persist();
   }
@@ -381,6 +387,7 @@ export class GameEngine {
       if (mode === 'cannon') {
         this.dealTo('banker', 4);
         this.state.phase = 'banker_play';
+        this.state.phaseDeadline = Date.now() + 30_000;
       } else {
         this.state.phaseDeadline = Date.now() + positiveDuration('DEAL_CHOICE_TIMEOUT_MS', 20_000);
       }
@@ -401,7 +408,7 @@ export class GameEngine {
       audit(this.db, 'deal.round', { amount, counts: Object.fromEntries(POSITIONS.map((p) => [p, this.state.hands[p].length])) }, this.state.id, userId);
       if (this.state.hands.banker.length === 4) {
         this.state.phase = 'gate_selection';
-        delete this.state.phaseDeadline;
+        this.state.phaseDeadline = Date.now() + 30_000;
       } else {
         this.state.phaseDeadline = Date.now() + positiveDuration('DEAL_CHOICE_TIMEOUT_MS', 20_000);
       }
@@ -417,15 +424,45 @@ export class GameEngine {
       const start = POSITIONS.indexOf(this.state.firstPosition!);
       for (let offset = 0; offset < 4; offset += 1) this.dealTo(POSITIONS[(start + offset) % 4]!, remaining);
       this.state.phase = 'gate_selection';
-      delete this.state.phaseDeadline;
+      this.state.phaseDeadline = Date.now() + 30_000;
       audit(this.db, 'deal.timeout_auto', { remaining }, this.state.id, this.state.bankerId);
       this.persist();
     });
   }
 
   runDueTimeout(now = Date.now()): Promise<boolean> {
-    if (this.state.paused || !this.state.phaseDeadline || this.state.phaseDeadline > now) return Promise.resolve(false);
+    if (!this.state.phaseDeadline || this.state.phaseDeadline > now) return Promise.resolve(false);
     return this.atomic(() => {
+      this.state.paused = false;
+      this.state.waitingFor = [];
+      delete this.state.pausedAt;
+      if (this.state.phase === 'betting' && this.state.bets.length) {
+        this.state.deck = shuffle(createDeck());
+        this.state.phase = 'cut_claim';
+        this.state.phaseDeadline = now + positiveDuration('CUT_CLAIM_TIMEOUT_MS', 15_000);
+        audit(this.db, 'bet.closed', { totalBet: this.state.totalBet, automatic: true }, this.state.id, this.state.bankerId);
+        this.persist();
+        return true;
+      }
+      if (this.state.phase === 'banker_play' || this.state.phase === 'gate_selection') {
+        const hand = (position: Position) => buildHand(this.state.hands[position], this.state.hands[position].slice(0, 2).map(card => card.id));
+        this.state.combinations.banker ??= hand('banker');
+        if (this.state.phase === 'banker_play') {
+          for (const gate of ['chu', 'tian', 'mo'] as Gate[]) {
+            this.dealTo(gate, 4);
+            this.state.gateCardsRevealed[gate] = true;
+          }
+          this.state.phase = 'gate_selection';
+          this.state.phaseDeadline = now + 30_000;
+        } else {
+          for (const gate of GATES) {
+            if (this.state.bets.some(bet => bet.gate === gate)) this.state.combinations[gate] ??= hand(gate);
+          }
+          this.trySettle();
+        }
+        this.persist();
+        return true;
+      }
       if (this.state.phase === 'banker_selection') {
         const candidates = this.state.bankerCandidates.filter((id) => this.state.players[id]?.connected && !this.state.players[id]?.left);
         if (!candidates.length) { delete this.state.phaseDeadline; return false; }
@@ -437,8 +474,8 @@ export class GameEngine {
         this.persist();
         return true;
       }
-      if (this.state.phase === 'cut_claim') {
-        this.performCut(1 + secureIndex(31), undefined, true);
+      if (this.state.phase === 'cut_claim' || this.state.phase === 'cutting') {
+        this.performCut(this.state.deck[0]!.rank, undefined, true, now);
         return true;
       }
       if (this.state.phase === 'deal_choice') {
@@ -448,7 +485,7 @@ export class GameEngine {
         const start = POSITIONS.indexOf(this.state.firstPosition!);
         for (let offset = 0; offset < 4; offset += 1) this.dealTo(POSITIONS[(start + offset) % 4]!, remaining);
         this.state.phase = 'gate_selection';
-        delete this.state.phaseDeadline;
+        this.state.phaseDeadline = now + 30_000;
         audit(this.db, 'deal.timeout_auto', { remaining }, this.state.id, this.state.bankerId);
         this.persist();
         return true;
@@ -480,6 +517,7 @@ export class GameEngine {
             this.state.gateCardsRevealed[positionToDeal] = true;
           }
           this.state.phase = 'gate_selection';
+          this.state.phaseDeadline = Date.now() + 30_000;
         }
       } else {
         if (this.state.phase !== 'gate_selection' || this.state.selectors[position] !== userId) throw new Error('你不是该门选牌人');
@@ -532,6 +570,7 @@ export class GameEngine {
       this.state.bankerRevealed = true;
       for (const gate of activeGates) this.state.gateCardsRevealed[gate] = true;
       this.state.phase = 'settled';
+      delete this.state.phaseDeadline;
       audit(this.db, 'game.settled', { results: this.state.results, noCommission: true }, this.state.id);
     })();
   }

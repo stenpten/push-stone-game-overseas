@@ -83,7 +83,7 @@
   inset: auto 0 0;
   width: min(520px, 100%);
   max-width: 100%;
-  max-height: 100dvh;
+  max-height: 100vh; max-height: 100dvh;
   margin: 0 auto;
   padding: 0;
   overflow: visible;
@@ -99,7 +99,7 @@
 
 .player-ui .game-dialog .bottom-sheet {
   width: 100%;
-  max-height: calc(100dvh - max(16px, env(safe-area-inset-top)));
+  max-height: calc(100vh - max(16px, env(safe-area-inset-top))); max-height: calc(100dvh - max(16px, env(safe-area-inset-top)));
   overscroll-behavior: contain;
   scrollbar-width: thin;
 }
@@ -154,7 +154,7 @@
 .player-ui .playing-card.highlighted { outline: 2px solid var(--accent); outline-offset: 2px; }
 .player-ui .playing-card.lifted { translate: 0 -5px; transition: translate 150ms ease-out; }
 
-.player-ui .table-shell { min-height: 100dvh; }
+.player-ui .table-shell { min-height: 100vh; min-height: 100dvh; }
 .player-ui .mode-waiting { width: min(100%, 1040px); margin-inline: auto; }
 .player-ui .mode-room { display: grid; gap: 10px; padding: clamp(16px, 3vw, 28px); }
 .player-ui .mode-room h1 { margin: 0; font-size: 23px; }
@@ -166,4 +166,23 @@
 
 @media (prefers-reduced-motion: reduce) {
   .player-ui .playing-card.lifted { transition: none; }
+}
+
+.player-ui .game-dialog.dialog-fallback[open] {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  width: 100%;
+  max-width: none;
+  height: 100%;
+  margin: 0;
+  display: grid;
+  place-items: center;
+  background: rgba(0, 0, 0, .46);
+}
+.player-ui .game-dialog.dialog-fallback .bottom-sheet {
+  position: relative;
+  inset: auto;
+  width: min(480px, 100%);
+  border-radius: 20px;
 }

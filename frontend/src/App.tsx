@@ -40,6 +40,8 @@ function GameApp() {
   const [message, setMessage] = useState('')
   const [connected, setConnected] = useState(false)
   const [loading, setLoading] = useState(api.hasToken())
+  const [restoreFailed, setRestoreFailed] = useState(false)
+  const [attempt, setAttempt] = useState(0)
   const initialStateRef = useRef<GameState | null>(null)
   const toastTimer = useRef<number | undefined>(undefined)
   const showToast = useCallback((text: string) => {
@@ -52,8 +54,14 @@ function GameApp() {
 
   useEffect(() => {
     if (!api.hasToken()) return
-    api.me().then(result => setUser(result.user)).catch(() => api.clearToken()).finally(() => setLoading(false))
-  }, [])
+    let current = true
+    api.me().then(result => { if (current) setUser(result.user) }).catch(reason => {
+      if (!current) return
+      if (reason instanceof ApiError && reason.status === 401) api.clearToken()
+      else setRestoreFailed(true)
+    }).finally(() => { if (current) setLoading(false) })
+    return () => { current = false }
+  }, [attempt])
 
   useEffect(() => {
     if (!user || !activeRoom || !api.hasToken()) return
@@ -68,6 +76,18 @@ function GameApp() {
         setConnected(false)
         setState(null)
         setActiveRoom(null)
+      },
+      onSessionExpired: () => {
+        api.clearToken()
+        setUser(null)
+        setState(null)
+        setActiveRoom(null)
+        showToast('登录已失效，请重新登录')
+      },
+      onPermissionLost: () => {
+        setState(null)
+        setActiveRoom(null)
+        showToast('已失去房间权限，已返回大厅')
       },
       onRoomMissing: () => {
         initialStateRef.current = null
@@ -111,8 +131,8 @@ function GameApp() {
   }
 
   async function leaveTable() {
-    // 闲家离桌前先静默释放选牌 / 切牌权，失败不阻塞返回大厅。
-    if (state && (state.gameType !== 'push_stone' || state.bankerId !== state.selfId)) {
+    // 离桌请求由连接层限时，房间仍可拒绝释放正在结算的座位。
+    if (state) {
       await sendAction('LEAVE_ROOM').catch(() => undefined)
     }
     initialStateRef.current = null
@@ -152,6 +172,20 @@ function GameApp() {
     setActiveRoom(null)
     setSummary(null)
   }
+
+  if (restoreFailed) return (
+    <div className="player-ui" data-theme={theme}>
+      <div className="loading-screen">
+        <div role="alert"><p>暂时无法恢复登录，请检查网络后重试</p>
+          <button className="primary-capsule" onClick={() => {
+            setRestoreFailed(false)
+            setLoading(true)
+            setAttempt(n => n + 1)
+          }}>重新连接</button>
+        </div>
+      </div>
+    </div>
+  )
 
   if (loading) {
     return (

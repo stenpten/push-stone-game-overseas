@@ -60,7 +60,19 @@ export interface GateState {
   tailResult?: 'win' | 'lose'
   result?: 'win' | 'draw' | 'lose'
 }
-interface SharedGameState {
+export interface FrameTiming {
+  roomVersion?: number
+  serverNow?: number
+  phaseDeadline?: number | null
+}
+export type GameFrame = FrameTiming & { state: GameState | null }
+export type GameAck = GameFrame & { ok: boolean; status?: number; error?: string }
+export type ServerMessage =
+  | (GameFrame & { type: 'state' })
+  | (GameAck & { type: 'ack'; requestId: string })
+  | { type: 'pong'; clientTs: number; serverNow: number }
+
+interface SharedGameState extends FrameTiming {
   roomId: string
   roomName?: string
   ownerId?: string
@@ -131,6 +143,7 @@ export interface ZhajinhuaSeat {
 }
 
 export interface ZhajinhuaAction {
+  actionId: number
   type: 'look' | 'call' | 'raise' | 'compare' | 'fold' | 'timeout' | 'leave'
   playerId: string
   amount?: number

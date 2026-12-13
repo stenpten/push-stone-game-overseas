@@ -47,7 +47,7 @@ function startIfReady(game, config, now, ready = game.ready) {
     const deck = shuffleDeck();
     game.lastRound = {
         order, firstPlayerId, turnPlayerId: firstPlayerId, turnNumber: 1, bettingRound: 1, currentUnit: config.baseScore,
-        pending: [...order], actions: [],
+        pending: [...order], actionSeq: 0, actions: [],
         seats: Object.fromEntries(order.map(id => {
             const cards = deck.splice(0, 3);
             game.participantBalances[id] = (game.participantBalances[id] ?? 0) - config.baseScore;
@@ -64,7 +64,8 @@ function startIfReady(game, config, now, ready = game.ready) {
     return true;
 }
 function record(round, event) {
-    round.actions.push(event);
+    round.actionSeq ??= round.actions.length;
+    round.actions.push({ ...event, actionId: ++round.actionSeq });
     if (round.actions.length > 20)
         round.actions.shift();
 }
@@ -200,11 +201,13 @@ export function play(game, config, userId, action, now) {
     let target;
     let loser;
     if (type === 'ZJH_CALL') {
+        if (config.maxSingleBet !== null && callCost(nextUnit, seat.hasLooked) > config.maxSingleBet)
+            throw new ZhajinhuaError(400, '跟注超出单注上限');
         event = { type: 'call', playerId, amount: callCost(nextUnit, seat.hasLooked) };
     }
     else if (type === 'ZJH_RAISE') {
         const unit = raisedUnit(payload.amount, nextUnit, seat.hasLooked, config.maxSingleBet);
-        if (unit === null)
+        if (unit === null || (config.maxSingleBet !== null && unit * 2 > config.maxSingleBet))
             throw new ZhajinhuaError(400, '加注须高于跟注额，且在单注上限内');
         nextUnit = unit;
         event = { type: 'raise', playerId, amount: payload.amount };

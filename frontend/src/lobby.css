@@ -5,7 +5,7 @@
 
 /* ── 登录 ── */
 .player-ui .auth-screen {
-  min-height: 100dvh;
+  min-height: 100vh; min-height: 100dvh;
   display: grid;
   justify-items: center;
   padding: max(16px, env(safe-area-inset-top)) 20px max(20px, env(safe-area-inset-bottom));
@@ -60,7 +60,7 @@
 
 /* ── 大厅 ── */
 .player-ui .lobby-screen {
-  min-height: 100dvh;
+  min-height: 100vh; min-height: 100dvh;
   width: min(520px, 100%);
   margin: 0 auto;
   display: flex;

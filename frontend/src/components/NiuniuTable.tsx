@@ -1,4 +1,5 @@
-﻿import { useEffect, useState } from 'react'
+import { useCountdown } from '../lib/useCountdown'
+﻿import { useState } from 'react'
 import { X } from 'lucide-react'
 import { roomRuleSummary } from '../lib/gameModes'
 import { orderNiuniuRevealedCards } from '../lib/niuniuCards'
@@ -10,7 +11,7 @@ import { FullscreenButton, PwaHint } from './FullscreenButton'
 import { GameDialog } from './GameDialog'
 import { LandscapeGuard } from './LandscapeGuard'
 import { PlayingCard } from './PlayingCard'
-import { ChipSoundToggle, PokerChips, tableChipTotal } from './PokerChips'
+import { ChipSoundToggle, PokerChips } from './PokerChips'
 import { PokerRingSeat } from './PokerRingSeat'
 import { RulesModal } from './RulesModal'
 import { TableTopbar } from './TableTopbar'
@@ -38,18 +39,6 @@ interface Props {
   toast: (message: string) => void
 }
 
-function useCountdown(state: NiuniuState) {
-  const [remaining, setRemaining] = useState(state.remainingMs)
-  useEffect(() => {
-    setRemaining(state.remainingMs)
-    if (state.remainingMs === null) return
-    const end = performance.now() + state.remainingMs
-    const timer = window.setInterval(() => setRemaining(Math.max(0, end - performance.now())), 100)
-    return () => window.clearInterval(timer)
-  }, [state.round, state.phase, state.remainingMs])
-  return state.remainingMs === null ? null : remaining
-}
-
 function Seat({ player, seat, state, drawing, speaking, coord }: {
   player: Player; seat: NiuniuSeat; state: NiuniuState; drawing: boolean; speaking: boolean
   coord: RingSeatCoord
@@ -67,10 +56,10 @@ function Seat({ player, seat, state, drawing, speaking, coord }: {
 
   return (
     <PokerRingSeat coord={coord} player={player} speaking={speaking} round={state.round} cards={cards}
-      net={net} banker={player.isBanker} active={drawing} niuniu niuIndices={seat.hand?.niuIndices} status={
+      net={net} ready={phase === 'settled' && seat.ready} banker={player.isBanker} active={drawing} niuniu niuIndices={seat.hand?.niuIndices} status={
         <span className={'tbl-badge' + (flag || (seat.hand?.level ?? 0) >= 11 ? ' gold' : label ? ' accent' : '')}
           title={flag && label ? flag + ' · ' + label : undefined}>
-          {flag ?? label ?? status}
+          {label?.replace(' · ', ' ') ?? (awaiting ? status : flag ?? status)}
         </span>
       } />
   )
@@ -78,7 +67,7 @@ function Seat({ player, seat, state, drawing, speaking, coord }: {
 
 export function NiuniuTable({ state, theme, connected, onToggleTheme, onLeave, onDissolve, toast }: Props) {
   const [dialog, setDialog] = useState<'rules' | 'members' | 'dissolve' | null>(null)
-  const [busy, setBusy] = useState(false)
+  const [busy, setBusy] = useState('')
   const remaining = useCountdown(state)
   const orientation = useOrientation()
   const members = state.players.filter(player => !player.left)
@@ -90,16 +79,13 @@ export function NiuniuTable({ state, theme, connected, onToggleTheme, onLeave, o
   const awaiting = state.phase === 'waiting' || state.phase === 'settled'
   const seated = state.seats.flatMap(seat => {
     const player = state.players.find(member => member.id === seat.playerId)
-    return player && (seat.inRound || (awaiting && !player.left)) ? [{ player, seat }] : []
+    return player && (awaiting ? !player.left && player.role === 'player' : seat.inRound) ? [{ player, seat }] : []
   })
   const selfIndex = seated.findIndex(({ player }) => player.isSelf)
   const ordered = selfIndex < 0 ? seated : [...seated.slice(selfIndex + 1), ...seated.slice(0, selfIndex)]
   const others = ordered.filter(({ player }) => !player.isSelf)
   const coords = computeRingSeats(others.length, orientation)
   const peers = coords.map((coord, index) => ({ ...others[index], coord }))
-  const seatPoints = new Map(peers.map(({ player, coord }) => [player.id, coord]))
-  const hiddenPeers = others.length - peers.length
-  const wagerTotal = tableChipTotal(state)
   const online = seated.filter(({ player }) => player.online).length
   const theirTurn = state.phase === 'player_bet' ? seated.filter(({ player }) => !player.isBanker) : seated
   const complete = theirTurn.filter(({ seat }) => {
@@ -108,19 +94,18 @@ export function NiuniuTable({ state, theme, connected, onToggleTheme, onLeave, o
     if (state.phase === 'player_bet') return seat.betMultiplier !== undefined
     return seat.shown
   }).length
-  const banker = state.players.find(player => player.id === state.bankerId)
   const draw = state.phase === 'player_bet' && (state.bankerCandidates?.length ?? 0) > 1
   const myNet = state.roundResults?.find(result => result.userId === state.selfId)?.net
   const seconds = Math.ceil((remaining ?? 0) / 1000)
 
   async function act(type: ActionType, payload: Record<string, unknown> = {}) {
-    setBusy(true)
+    setBusy(type + (payload.multiplier ?? ''))
     try {
       await sendAction(type, { ...payload, round: state.round })
     } catch (error) {
       toast(error instanceof Error ? error.message : '操作失败，请重试')
     } finally {
-      setBusy(false)
+      setBusy('')
     }
   }
 
@@ -170,29 +155,17 @@ export function NiuniuTable({ state, theme, connected, onToggleTheme, onLeave, o
           </button>
         </TableTopbar>
 
-        <section className="tbl-board" aria-label="抢庄牛牛牌桌" data-ui>
+        <section className="tbl-board" data-count={peers.length} data-pile={state.phase === 'player_bet' || state.phase === 'show_cards'} aria-label="抢庄牛牛牌桌" data-ui>
           {peers.map(({ player, seat, coord }) => <Seat key={player.id} player={player} seat={seat} state={state}
             coord={coord} drawing={draw && player.isBanker === true} speaking={voice.state.speaking.has(player.id)} />)}
-          <PokerChips state={state} seats={seatPoints} voiceActive={voice.state.status === 'joined'} />
+          <PokerChips state={state} voiceActive={voice.state.status === 'joined'} />
           <div className="tbl-center">
-            <div className="tbl-center-card">
-              <span className="tbl-center-label">{state.phaseLabel}</span>
-              <b className="tbl-center-value">
-                {remaining !== null ? `${String(seconds).padStart(2, '0')}s` : `${complete}/${online}`}
-              </b>
-              <p className="tbl-center-sub">
-                {remaining !== null ? `已操作 ${complete}/${theirTurn.length} 人` : `已准备 ${complete}/${online} 人`}
-              </p>
-              {wagerTotal > 0 && <span className="tbl-pill" title={`押豆 ${format.format(wagerTotal)}`}>押豆 {format.format(wagerTotal)}</span>}
-            </div>
-            {banker && (
-              <p className="tbl-turn" title={banker.name}>{draw ? '同倍抽庄 · ' : '庄家 · '}{banker.name} {state.bankerMultiplier}×</p>
-            )}
-            {hiddenPeers > 0 && <p className="tbl-overflow">另有 {hiddenPeers} 人参战</p>}
+            <b className="tbl-center-value">{remaining !== null ? seconds + 's' : complete + '/' + online}</b>
+            <p className="tbl-center-sub">{awaiting ? state.phase === 'waiting' ? '等待准备' : '下局准备' : state.phaseLabel + ' · ' + complete + '/' + theirTurn.length}</p>
           </div>
         </section>
 
-        <footer className="tbl-dock">
+        <footer className="tbl-dock" data-hero={state.selfId}>
           {remaining !== null && (
             <progress className="tbl-progress" value={Math.min(remaining, 15000)} max={15000} aria-label="本阶段剩余时间" />
           )}
@@ -205,7 +178,7 @@ export function NiuniuTable({ state, theme, connected, onToggleTheme, onLeave, o
               <p className="tbl-dock-sub" role="status">
                 {ownLabel && <strong className="nn-dock-hand">{ownLabel} · </strong>}
                 {connected ? prompt : '连接中，正在刷新牌桌'}
-                {myNet !== undefined ? ` · 本局 ${signed(myNet)}` : ''}
+                {myNet !== undefined && <span className={myNet > 0 ? 'positive' : myNet < 0 ? 'negative' : ''}> · 本局 {signed(myNet)}</span>}
               </p>
             </div>
             <div className="tbl-dock-cards" aria-label="我的手牌">
@@ -216,7 +189,7 @@ export function NiuniuTable({ state, theme, connected, onToggleTheme, onLeave, o
           <div className="tbl-actions" style={{ ['--tbl-action-count' as string]: Math.max(1, options.length) }}>
             {options.map(({ label, sub, type, payload }) => (
               <button key={label} type="button" className={'tbl-btn' + (options.length === 1 ? ' primary wide' : '')}
-                disabled={busy || !connected || remaining === 0} onClick={() => void act(type, payload)}>
+                aria-busy={busy === type + (payload?.multiplier ?? '')} disabled={!!busy || !connected || remaining === 0} onClick={() => void act(type, payload)}>
                 {label}{sub && <small>{sub}</small>}
               </button>
             ))}
@@ -235,7 +208,7 @@ export function NiuniuTable({ state, theme, connected, onToggleTheme, onLeave, o
               <VoiceAvatar player={player} speaking={voice.state.speaking.has(player.id)} />
               <b>{player.name}{player.isSelf ? '（你）' : ''}</b>
               <span>{player.id === state.ownerId ? '房主' : player.pendingSeat ? '下局入座' : player.role === 'spectator' ? '旁观' : '参战'} · {player.online ? '在线' : '离线'}</span>
-              {player.role === 'player' && (self?.role === 'player' || state.phase === 'settled') && <span>{signed(player.beans)} 豆</span>}
+              {player.role === 'player' && (self?.role === 'player' || state.phase === 'settled') && <span className={player.beans > 0 ? 'positive' : player.beans < 0 ? 'negative' : ''}>{signed(player.beans)} 豆</span>}
             </li>)}
           </ul>
           <VoiceRoster voice={voice} players={members} />

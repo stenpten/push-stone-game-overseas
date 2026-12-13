@@ -3,6 +3,7 @@ import { HttpError } from '../../auth.js';
 
 const MAX_RECORDED_GAMES = 100;
 const SETTLEMENT_TYPES = new Set(['banker_win', 'banker_loss', 'bet_return_and_win', 'bet_return_draw']);
+const ARRANGE_MS = 30_000;
 const CUT_CLAIM_MS = 15_000;
 const DEAL_CHOICE_MS = 20_000;
 const gateMap = { heaven: 'tian', exit: 'chu', end: 'mo' };
@@ -17,7 +18,7 @@ function onlineBankerCandidate(game, id) {
 }
 
 export function needsAdvance(game, _config, now) {
-  return deadlineReached(game, now) && (game.phase === 'cut_claim' ||
+  return deadlineReached(game, now) && (['betting', 'cut_claim', 'cutting', 'banker_play', 'gate_selection'].includes(game.phase) ||
     (game.phase === 'deal_choice' && (!game.mode || game.mode === 'normal')) ||
     (game.phase === 'banker_selection' && game.bankerCandidates.some((id) => onlineBankerCandidate(game, id))));
 }
@@ -28,7 +29,7 @@ export function runDueTimeouts(root, game, now) {
     if (game.phase === 'banker_selection') {
       const candidates = game.bankerCandidates.filter((id) => onlineBankerCandidate(game, id));
       delete game.phaseDeadline;
-      if (!candidates.length) break;
+      if (!candidates.length) return true;
       const bankerId = game.ownerId ?? candidates[0];
       game.bankerId = bankerId;
       game.phase = 'limit_setting';
@@ -36,8 +37,14 @@ export function runDueTimeouts(root, game, now) {
       changed = true;
       continue;
     }
-    if (game.phase === 'cut_claim') {
-      performCut(root, 1 + secureIndex(31), true, now);
+    const deadline = game.phaseDeadline;
+    if (game.phase === 'betting' && game.bets.length) {
+      closeBetting(root, game.bankerId, deadline);
+      changed = true;
+      continue;
+    }
+    if (game.phase === 'cut_claim' || game.phase === 'cutting') {
+      performCut(root, game.deck[0].rank, true, deadline);
       changed = true;
       continue;
     }
@@ -47,8 +54,22 @@ export function runDueTimeouts(root, game, now) {
       const remaining = 4 - game.hands.banker.length;
       dealAll(game, remaining);
       game.phase = 'gate_selection';
-      delete game.phaseDeadline;
+      game.phaseDeadline = deadline + ARRANGE_MS;
       activity(root, '发牌选择超时，庄闲同步拆牌');
+      changed = true;
+      continue;
+    }
+    if (game.phase === 'banker_play' || game.phase === 'gate_selection') {
+      const hand = position => buildHand(game.hands[position], game.hands[position].slice(0, 2).map(card => card.id));
+      game.combinations.banker ??= hand('banker');
+      if (game.phase === 'banker_play') {
+        dealCannonGates(game, deadline);
+      } else {
+        for (const gate of GATES) {
+          if (game.bets.some(bet => bet.gate === gate)) game.combinations[gate] ??= hand(gate);
+        }
+        trySettle(root);
+      }
       changed = true;
       continue;
     }
@@ -63,15 +84,15 @@ export function applyAction(root, game, user, action, payload, now) {
     case 'SIGN_UP_BANKER': volunteerBanker(root, user.id, now); break;
     case 'CHOOSE_BANKER': chooseBanker(root); break;
     case 'SET_LIMIT': setLimit(root, user.id, payload.limit); break;
-    case 'PLACE_BET': placeBet(root, user, payload.gate, payload.amount); break;
+    case 'PLACE_BET': placeBet(root, user, payload.gate, payload.amount, now); break;
     case 'REFILL_BEANS': refillBeans(root, user.id); break;
     case 'CLOSE_BETTING': closeBetting(root, user.id, now); break;
-    case 'CLAIM_CUT': claimCut(root, user.id); break;
+    case 'CLAIM_CUT': claimCut(root, user.id, now); break;
     case 'EXECUTE_CUT': executeCut(root, user.id, payload.cutIndex, now); break;
     case 'DEAL_ROUND': dealRound(root, user.id, payload.count, now); break;
-    case 'SELECT_CANNON': chooseMode(root, user.id, 'cannon'); break;
+    case 'SELECT_CANNON': chooseMode(root, user.id, 'cannon', now); break;
     case 'CLAIM_GATE_PICK': claimGatePick(root, user.id, payload.gate); break;
-    case 'ARRANGE_HAND': arrangeHand(root, user.id, payload.seat, payload.selectedCardIds ?? payload.pairA); break;
+    case 'ARRANGE_HAND': arrangeHand(root, user.id, payload.seat, payload.selectedCardIds ?? payload.pairA, now); break;
     case 'NEXT_ROUND': nextRound(root, user.id); break;
     default: throw new HttpError(400, '未知游戏操作');
   }
@@ -99,6 +120,7 @@ function volunteerBanker(root, userId) {
 
 function chooseBanker(root) {
   const game = running(root);
+  if (game.phase !== 'banker_selection') throw new HttpError(409, '当前不能重选庄家');
   if (!game.ownerId) throw new HttpError(400, '房间缺少房主');
   game.bankerId = game.ownerId;
   game.bankerCandidates = [game.ownerId];
@@ -132,9 +154,9 @@ function refillBeans(root, userId) {
   ledger(root, userId, 'refill_principal', 5000, next, { refillCount: game.refillCount[userId], principal: 5000 });
 }
 
-function placeBet(root, user, clientGate, amount) {
+function placeBet(root, user, clientGate, amount, now) {
   const game = running(root);
-  const gate = gateMap[clientGate];
+  const gate = Object.hasOwn(gateMap, clientGate) && gateMap[clientGate];
   if (game.phase !== 'betting') throw new HttpError(400, '当前不在下注阶段');
   if (game.bankerId === user.id) throw new HttpError(400, '庄家不能下注');
   if (!gate || !Number.isInteger(amount) || amount <= 0) throw new HttpError(400, '下注门位或金额无效');
@@ -144,6 +166,7 @@ function placeBet(root, user, clientGate, amount) {
   if (existingBet) existingBet.amount += amount;
   else game.bets.push({ userId: user.id, username: user.username, gate, amount, settled: false });
   game.totalBet += amount;
+  game.phaseDeadline ??= now + 60_000; // A disconnected banker cannot strand locked bets.
   ledger(root, user.id, 'bet_locked', -amount, balanceAfter, { gate });
   activity(root, `收到一笔 ${amount} 豆下注`);
 }
@@ -158,14 +181,14 @@ function closeBetting(root, userId, now) {
   activity(root, '下注截止，开始抢切牌');
 }
 
-function claimCut(root, userId) {
+function claimCut(root, userId, now) {
   const game = running(root);
   if (game.phase !== 'cut_claim') throw new HttpError(400, '切牌权已被抢到或当前不可抢');
   if (game.bankerId === userId) throw new HttpError(400, '庄家不能抢切牌');
   if (!game.bets.some((bet) => bet.userId === userId)) throw new HttpError(400, '只有有有效下注的闲家能抢切牌');
   game.cutOwnerId = userId;
   game.phase = 'cutting';
-  delete game.phaseDeadline;
+  game.phaseDeadline = now + CUT_CLAIM_MS;
   activity(root, '切牌权已被抢到');
 }
 
@@ -188,7 +211,7 @@ function performCut(root, cutIndex, automatic, now = Date.now()) {
   activity(root, `切牌完成，点数 ${cutCard.rank}${automatic ? '（系统）' : ''}`);
 }
 
-function chooseMode(root, userId, mode) {
+function chooseMode(root, userId, mode, now) {
   const game = running(root);
   if (game.phase !== 'deal_choice' || game.bankerId !== userId) throw new HttpError(400, '只有庄家能选择发牌模式');
   if (mode === 'cannon' && !canCannonAtCutRank(game.cutRank)) throw new HttpError(400, '只有切牌点数为 5 或 9 时庄家才能打炮');
@@ -196,21 +219,22 @@ function chooseMode(root, userId, mode) {
   if (mode === 'cannon') {
     dealTo(game, 'banker', 4);
     game.phase = 'banker_play';
-    delete game.phaseDeadline;
+    game.phaseDeadline = now + ARRANGE_MS;
   }
   activity(root, `发牌模式：${mode === 'cannon' ? '打炮' : '普通'}`);
 }
 
 function dealRound(root, userId, amount, now) {
   const game = running(root);
-  if (!game.mode && game.phase === 'deal_choice' && game.bankerId === userId) chooseMode(root, userId, 'normal');
+  if (!game.mode && game.phase === 'deal_choice' && game.bankerId === userId) chooseMode(root, userId, 'normal', now);
   if (game.bankerId !== userId || game.mode !== 'normal' || game.phase !== 'deal_choice') throw new HttpError(400, '当前不能选择普通发牌张数');
-  validateRoundDeal(game.hands.banker.length, amount);
+  try { validateRoundDeal(game.hands.banker.length, amount); }
+  catch (error) { throw new HttpError(400, error.message); }
   dealAll(game, amount);
   activity(root, `每个位置发 ${amount} 张`);
   if (game.hands.banker.length === 4) {
     game.phase = 'gate_selection';
-    delete game.phaseDeadline;
+    game.phaseDeadline = now + ARRANGE_MS;
   } else {
     game.phaseDeadline = now + DEAL_CHOICE_MS;
   }
@@ -231,7 +255,7 @@ function dealTo(game, position, amount) {
 
 function claimGatePick(root, userId, clientGate) {
   const game = running(root);
-  const gate = gateMap[clientGate];
+  const gate = Object.hasOwn(gateMap, clientGate) && gateMap[clientGate];
   if (game.phase !== 'gate_selection') throw new HttpError(400, '当前不能抢选牌');
   if (!gate || !game.bets.some((bet) => bet.userId === userId && bet.gate === gate)) throw new HttpError(400, '只有在该门有有效下注的玩家能抢选牌');
   if (game.selectors[gate]) throw new HttpError(409, '该门选牌权已被抢到');
@@ -239,27 +263,36 @@ function claimGatePick(root, userId, clientGate) {
   activity(root, '门位选牌权已被抢到');
 }
 
-function arrangeHand(root, userId, clientSeat, pairA) {
+function dealCannonGates(game, now) {
+  for (const gate of ['chu', 'tian', 'mo']) {
+    dealTo(game, gate, 4);
+    game.gateCardsRevealed[gate] = true;
+  }
+  game.phase = 'gate_selection';
+  game.phaseDeadline = now + ARRANGE_MS;
+}
+
+function arrangeHand(root, userId, clientSeat, pairA, now) {
   const game = running(root);
-  const position = positionMap[clientSeat];
+  const position = Object.hasOwn(positionMap, clientSeat) && positionMap[clientSeat];
   if (!position) throw new HttpError(400, '牌位无效');
+  const selectedHand = () => {
+    try { return buildHand(game.hands[position], pairA); }
+    catch (error) { throw new HttpError(400, error.message); }
+  };
   if (position === 'banker') {
     const canArrangeBanker = game.bankerId === userId
       && (game.phase === 'banker_play' || (game.mode === 'normal' && game.phase === 'gate_selection'));
     if (!canArrangeBanker) throw new HttpError(400, '当前不能提交庄家组合');
     if (game.combinations.banker) throw new HttpError(409, '庄家组合已经锁定，不能修改');
-    game.combinations.banker = buildHand(game.hands.banker, pairA);
+    game.combinations.banker = selectedHand();
     if (game.mode === 'cannon') {
-      for (const gate of ['chu', 'tian', 'mo']) {
-        dealTo(game, gate, 4);
-        game.gateCardsRevealed[gate] = true;
-      }
-      game.phase = 'gate_selection';
+      dealCannonGates(game, now);
     }
   } else {
     if (game.phase !== 'gate_selection' || game.selectors[position] !== userId) throw new HttpError(400, '你不是该门选牌人');
     if (game.combinations[position]) throw new HttpError(409, '该门组合已经锁定');
-    game.combinations[position] = buildHand(game.hands[position], pairA);
+    game.combinations[position] = selectedHand();
     game.gateCardsRevealed[position] = true;
   }
   activity(root, '一组头尾牌已确认锁定');
@@ -290,6 +323,7 @@ function trySettle(root) {
   game.bankerRevealed = true;
   for (const gate of activeGates) game.gateCardsRevealed[gate] = true;
   game.phase = 'settled';
+  delete game.phaseDeadline;
   activity(root, '本局已按 1:1 完成结算');
 }
 
@@ -388,6 +422,14 @@ export function pruneRoundHistory(root, maxGames = MAX_RECORDED_GAMES) {
   root.ledgerSummary ||= {};
   const keepCount = Math.max(0, Number.isSafeInteger(maxGames) ? maxGames : MAX_RECORDED_GAMES);
   const rooms = Object.values(root.rooms ?? {});
+  // A ledger-zero room reuses its game ID across rounds.
+  const latest = new Map();
+  for (const entry of root.ledger) {
+    if (entry.type === 'zhajinhua_settlement') latest.set(entry.roomId, Math.max(latest.get(entry.roomId) ?? 0, entry.detail?.round ?? 0));
+  }
+  const before = root.ledger.length;
+  root.ledger = root.ledger.filter(entry => entry.type !== 'zhajinhua_settlement' ||
+    (entry.detail?.round ?? 0) > latest.get(entry.roomId) - keepCount);
   const currentGameIds = new Set(rooms.filter((room) => room.phase !== 'dissolved').map((room) => room.id));
   const previouslyCompleted = rooms.flatMap((room) => room.completedGameIds ?? []);
   const settlementCompleted = root.ledger
@@ -396,9 +438,9 @@ export function pruneRoundHistory(root, maxGames = MAX_RECORDED_GAMES) {
   const completedGameIds = [...new Set([...previouslyCompleted, ...settlementCompleted])]
     .filter((gameId) => Number.isInteger(gameId) && !currentGameIds.has(gameId))
     .sort((left, right) => left - right);
-  const keepIds = new Set(completedGameIds.slice(-keepCount));
+  const keepIds = new Set(keepCount ? completedGameIds.slice(-keepCount) : []);
   const removedIds = new Set(completedGameIds.filter((gameId) => !keepIds.has(gameId)));
-  if (!removedIds.size) return false;
+  if (!removedIds.size) return before !== root.ledger.length;
 
   const retained = [];
   for (const entry of root.ledger) {
@@ -496,7 +538,9 @@ export function participantStats(root, game) {
       role: userId === game.ownerId ? 'banker' : membershipRole,
       net: userId === game.ownerId ? bankerNet(root, game) : membershipRole === 'spectator' ? 0 : playerNet,
       totalBet: (archivedUsers[userId]?.totalBet ?? 0) + entries.filter((entry) => entry.type === 'bet_locked').reduce((sum, entry) => sum + Math.abs(entry.amount), 0),
-      roundsPlayed: userId === game.ownerId ? new Set([...archivedRoomIds, ...settledRoundIds]).size : new Set([...(archivedUsers[userId]?.gameIds ?? []), ...ownRounds]).size,
+      roundsPlayed: userId === game.ownerId
+        ? (archivedRoom.roundCount ?? new Set([...archivedRoomIds, ...settledRoundIds]).size)
+        : (archivedUsers[userId]?.roundCount ?? new Set([...(archivedUsers[userId]?.gameIds ?? []), ...ownRounds]).size),
       balance: finalBalance,
       finalBalance,
       totalPrincipal,
